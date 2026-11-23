@@ -37,17 +37,12 @@ METRICAS PAID (Meta Ads):
 - Gasto: ${m(metrics.adSpend)} (${money(metrics.adSpendNative, META_CURRENCY)} nativos)${breakdownLine}
 - Impresiones: ${metrics.impressions}
 - Link Clicks: ${metrics.linkClicks}
-- Add to Carts: ${metrics.addToCarts}
-- Checkouts Iniciados: ${metrics.checkoutsInitiated}
 - Compras (atribuidas Meta): ${metrics.metaOrders}
 - Revenue atribuido por Meta: ${m(metrics.metaAttributedRevenue)}
 - ROAS Meta (atribuido): ${metrics.metaROAS.toFixed(2)}x
 - MER-ROAS (Shopify revenue / ad spend): ${metrics.merROAS.toFixed(2)}x
 - CPO: ${m(metrics.cpo)}
 - CTR: ${metrics.ctr.toFixed(2)}%
-- Add to Cart Rate: ${metrics.addToCartRate.toFixed(2)}%
-- Checkout Rate: ${metrics.checkoutRate.toFixed(2)}%
-- Purchase Rate: ${metrics.purchaseRate.toFixed(2)}%
 
 METRICAS SHOPIFY (fuente de verdad):
 - Revenue neto: ${m(metrics.shopifyRevenue)}
@@ -57,7 +52,7 @@ METRICAS SHOPIFY (fuente de verdad):
 - Recurrentes (cobros automaticos de suscripcion con exito): ${metrics.recurringOrders}${shopifyFunnelSection(shopifyFunnel)}
 
 Responde exactamente tres lineas, una por punto, sin numerarlas ni titularlas:
-1. El punto mas debil del funnel hoy y por que.
+1. El punto mas debil del funnel de la tienda (Shopify) hoy y por que.
 2. ROAS Meta vs MER-ROAS: si la diferencia es grande, que significa para la atribucion.
 3. Una accion concreta para hoy.
 

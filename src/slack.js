@@ -44,13 +44,8 @@ export function formatReport({ date, metrics, diagnosis, hoursElapsed, accountTz
     `  ROAS (Meta): ${ratio(metrics.metaROAS)} | MER: ${ratio(metrics.merROAS)}`,
     `  CPO: ${money(metrics.cpo, STORE_CURRENCY)}`,
     `  Revenue atribuido: ${money(metrics.metaAttributedRevenue, STORE_CURRENCY)}`,
-    ``,
-    `:mag: *FUNNEL (Meta)*`,
-    `  Impresiones: ${int(metrics.impressions)}`,
-    `  Link Clicks: ${int(metrics.linkClicks)} (CTR: ${pct(metrics.ctr)})`,
-    `  Add to Cart: ${metrics.addToCarts} (${pct(metrics.addToCartRate)})`,
-    `  Checkout: ${metrics.checkoutsInitiated} (${pct(metrics.checkoutRate)})`,
-    `  Compras: ${metrics.metaOrders} (${pct(metrics.purchaseRate)})`,
+    // Sin bloque FUNNEL (Meta): Alberto lo pidio fuera el 2026-11-21 porque
+    // las cifras del pixel no cuadran. El funnel que vale es el de Shopify.
     ``,
     `:robot_face: *DIAGNOSTICO (Claude)*`,
     ...toSlackMrkdwn(diagnosis).split('\n').map(line => `  ${line}`),
