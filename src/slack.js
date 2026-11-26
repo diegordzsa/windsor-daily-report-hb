@@ -43,6 +43,7 @@ export function formatReport({ date, metrics, diagnosis, hoursElapsed, accountTz
     ...spendBlock(metrics),
     `  ROAS (Meta): ${ratio(metrics.metaROAS)} | MER: ${ratio(metrics.merROAS)}`,
     `  CPO: ${money(metrics.cpo, STORE_CURRENCY)}`,
+    ...newCustomerLines(metrics.newCustomers),
     `  Revenue atribuido: ${money(metrics.metaAttributedRevenue, STORE_CURRENCY)}`,
     // Sin bloque FUNNEL (Meta): Alberto lo pidio fuera el 2026-11-21 porque
     // las cifras del pixel no cuadran. El funnel que vale es el de Shopify.
@@ -77,6 +78,21 @@ function spendBlock(metrics) {
   return [
     ...accounts.map(a => `  ${a.label}: ${withNative(a.spend, a.spendNative)}`),
     `  *Gasto total: ${withNative(metrics.adSpend, metrics.adSpendNative)}*`,
+  ];
+}
+
+// Cuanto cuesta un cliente nuevo: gasto de Meta / ordenes de clientes nuevos
+// segun Shopify. Si no hay dato o no hubo clientes nuevos, se dice; no se
+// pinta un 0 ni se divide entre cero.
+function newCustomerLines(nc) {
+  if (!nc) return [];
+  if (!nc.ok) return [`  Costo por cliente nuevo: n/d — ${nc.error}`];
+  const total = nc.newOrders + nc.returningOrders;
+  return [
+    `  Clientes nuevos (Shopify): ${int(nc.newOrders)} de ${int(total)} órdenes`,
+    `  Costo por cliente nuevo: ${nc.costPerNew == null
+      ? 'n/d (0 clientes nuevos)'
+      : money(nc.costPerNew, STORE_CURRENCY)}`,
   ];
 }
 

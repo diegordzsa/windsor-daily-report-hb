@@ -15,6 +15,14 @@ function shopifyFunnelSection(funnel) {
 - Conversion: ${p(funnel.conversionRate)} (${funnel.completedSessions})`;
 }
 
+function newCustomerPromptLine(nc, m) {
+  if (!nc?.ok) return '- Costo por cliente nuevo: no disponible hoy. No lo analices.';
+  const cost = nc.costPerNew == null ? 'n/d (0 clientes nuevos)' : m(nc.costPerNew);
+  return `- Clientes nuevos segun Shopify (primera compra): ${nc.newOrders} ordenes; `
+    + `de clientes que ya habian comprado: ${nc.returningOrders}\n`
+    + `- Costo por cliente nuevo (gasto Meta / ordenes de clientes nuevos): ${cost}`;
+}
+
 export async function generateDiagnosis(metrics, shopifyFunnel) {
   const client = new Anthropic();
 
@@ -43,6 +51,7 @@ METRICAS PAID (Meta Ads):
 - MER-ROAS (Shopify revenue / ad spend): ${metrics.merROAS.toFixed(2)}x
 - CPO: ${m(metrics.cpo)}
 - CTR: ${metrics.ctr.toFixed(2)}%
+${newCustomerPromptLine(metrics.newCustomers, m)}
 
 METRICAS SHOPIFY (fuente de verdad):
 - Revenue neto: ${m(metrics.shopifyRevenue)}

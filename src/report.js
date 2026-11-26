@@ -1,6 +1,6 @@
 import {
   fetchShopifyOrders, fetchSubscriptionChargeOrders, getAccessToken, fetchShopInfo,
-  fetchShopifyFunnel,
+  fetchShopifyFunnel, fetchNewCustomerOrders,
 } from './shopify.js';
 import { fetchAllMetaAds, fetchAllMetaAccounts } from './meta.js';
 import { generateDiagnosis } from './claude.js';
@@ -118,7 +118,7 @@ async function run() {
     process.exit(1);
   }
 
-  let metaData, shopifyData, subscriptionCharges, shopifyFunnel;
+  let metaData, shopifyData, subscriptionCharges, shopifyFunnel, newCustomers;
 
   try {
     const shopifyToken = await getAccessToken(SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET);
@@ -160,6 +160,15 @@ async function run() {
         console.error('[Shopify] Funnel failed:', err.message);
         return { ok: false, error: err.message };
       });
+
+    // Igual de no bloqueante: sin el dato, la linea de costo por cliente nuevo
+    // sale en n/d y el resto del reporte no cambia.
+    newCustomers = await fetchNewCustomerOrders(shopifyToken, reportDate)
+      .then(c => ({ ok: true, ...c }))
+      .catch(err => {
+        console.error('[Shopify] Clientes nuevos failed:', err.message);
+        return { ok: false, error: err.message };
+      });
   } catch (err) {
     console.error('API fetch failed:', err.message);
     await deliver(
@@ -183,6 +192,15 @@ async function run() {
 
   const metrics = calculateMetrics(metaData, shopifyData, fx.rate, subscriptionCharges, accounts);
   console.log(`[Debug] Orders: ${metrics.shopifyOrders}, Net Sales: ${metrics.shopifyRevenue.toFixed(2)}, 1st Sub: ${metrics.firstSubOrders}, Recurring: ${metrics.recurringOrders}`);
+
+  // Costo por cliente nuevo = gasto de Meta (ya en STORE_CURRENCY) / ordenes de
+  // clientes nuevos. Con 0 clientes nuevos no esta definido: null, no Infinity.
+  metrics.newCustomers = newCustomers?.ok
+    ? {
+        ...newCustomers,
+        costPerNew: newCustomers.newOrders > 0 ? metrics.adSpend / newCustomers.newOrders : null,
+      }
+    : newCustomers;
 
   let diagnosis;
   try {

@@ -160,18 +160,18 @@ const FUNNEL_COLUMNS = {
   completedSessions: 'sessions_that_completed_checkout',
 };
 
-export async function fetchShopifyFunnel(accessToken, reportDate) {
-  const shopifyql = `FROM sessions SHOW ${Object.values(FUNNEL_COLUMNS).join(', ')} `
-    + `SINCE ${reportDate} UNTIL ${reportDate}`;
-
-  const query = `query Funnel($q: String!) {
+// Ejecuta una consulta ShopifyQL y devuelve { names, rows }. Las filas pueden
+// venir como objetos {columna: valor} o como arrays en el orden de `columns`:
+// quien la use debe leer por nombre (ver readCell), nunca por posicion fija.
+async function runShopifyQL(accessToken, shopifyql) {
+  const query = `query Q($q: String!) {
     shopifyqlQuery(query: $q) {
       tableData { columns { name } rows }
       parseErrors
     }
   }`;
 
-  console.log(`[Shopify] Funnel: ${shopifyql}`);
+  console.log(`[Shopify] ShopifyQL: ${shopifyql}`);
   const res = await fetch(
     `https://${SHOPIFY_STORE}/admin/api/${SHOPIFY_ANALYTICS_API_VERSION}/graphql.json`,
     {
@@ -207,21 +207,33 @@ export async function fetchShopifyFunnel(accessToken, reportDate) {
   const table = result?.tableData;
   if (!table) throw new Error('shopifyqlQuery sin tableData');
 
-  // Las filas pueden venir como objetos {columna: valor} o como arrays en el
-  // orden de `columns`; se lee por nombre en ambos casos.
   const names = (table.columns ?? []).map(c => c.name);
   const rows = Array.isArray(table.rows) ? table.rows : JSON.parse(table.rows || '[]');
-  const read = (row, col) => {
-    const v = Array.isArray(row) ? row[names.indexOf(col)] : row?.[col];
-    return Number(v) || 0;
-  };
+  return { names, rows };
+}
 
-  const totals = {};
-  for (const [key, col] of Object.entries(FUNNEL_COLUMNS)) {
-    // Una columna ausente leida como 0 seria un "0 % de conversion" falso.
+function readCell(names, row, col) {
+  return Array.isArray(row) ? row[names.indexOf(col)] : row?.[col];
+}
+
+// Una columna ausente leida como 0 daria una cifra falsa sin fallar.
+function requireColumns(names, cols) {
+  for (const col of cols) {
     if (!names.includes(col)) {
       throw new Error(`ShopifyQL no devolvio la columna ${col} (columnas: ${names.join(', ')})`);
     }
+  }
+}
+
+export async function fetchShopifyFunnel(accessToken, reportDate) {
+  const { names, rows } = await runShopifyQL(accessToken,
+    `FROM sessions SHOW ${Object.values(FUNNEL_COLUMNS).join(', ')} `
+    + `SINCE ${reportDate} UNTIL ${reportDate}`);
+  requireColumns(names, Object.values(FUNNEL_COLUMNS));
+  const read = (row, col) => Number(readCell(names, row, col)) || 0;
+
+  const totals = {};
+  for (const [key, col] of Object.entries(FUNNEL_COLUMNS)) {
     totals[key] = rows.reduce((acc, row) => acc + read(row, col), 0);
   }
 
@@ -234,4 +246,29 @@ export async function fetchShopifyFunnel(accessToken, reportDate) {
   };
   console.log(`[Shopify] Funnel ${reportDate}: ${JSON.stringify(funnel)}`);
   return funnel;
+}
+
+// Ordenes del dia de clientes nuevos (su primera compra en la tienda) y de
+// clientes que ya habian comprado, segun Shopify. Alberto lo pidio el
+// 2026-11-25 para ver cuanto cuesta un cliente nuevo: gasto / ordenes New.
+// No es el tag "Kaching First Order": ese marca altas de suscripcion, y un
+// cliente nuevo puede comprar sin suscribirse.
+export async function fetchNewCustomerOrders(accessToken, reportDate) {
+  const DIM = 'new_or_returning_customer';
+  const { names, rows } = await runShopifyQL(accessToken,
+    `FROM sales SHOW orders GROUP BY ${DIM} SINCE ${reportDate} UNTIL ${reportDate}`);
+  requireColumns(names, [DIM, 'orders']);
+
+  let newOrders = 0;
+  let returningOrders = 0;
+  for (const row of rows) {
+    const kind = String(readCell(names, row, DIM) ?? '').toLowerCase();
+    const n = Number(readCell(names, row, 'orders')) || 0;
+    if (kind === 'new') newOrders += n;
+    else if (kind === 'returning') returningOrders += n;
+  }
+
+  console.log(`[Shopify] Clientes ${reportDate}: new=${newOrders} returning=${returningOrders} `
+    + `(filas: ${JSON.stringify(rows)})`);
+  return { newOrders, returningOrders };
 }
