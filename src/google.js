@@ -1,0 +1,127 @@
+import { dayCloseInstant } from './freshness.js';
+
+// Gasto diario de Google Ads. Lo escribe google-ads/export-spend.js en una hoja
+// publicada como CSV; aqui solo se lee. Sin dato fiable se lanza un error: el
+// reporte pone n/d, nunca un 0 inventado.
+
+const COLUMNS = ['date', 'cost_micros', 'currency', 'timezone', 'updated_at'];
+const MAX_ATTEMPTS = 3;
+const TIMEOUT_MS = 15000;
+
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  const src = String(text).replace(/^\uFEFF/, '');
+
+  const endRow = () => {
+    row.push(cell);
+    if (row.some(c => c !== '')) rows.push(row);
+    row = [];
+    cell = '';
+  };
+
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') endRow();
+    else if (c !== '\r') cell += c;
+  }
+  endRow();
+  return rows;
+}
+
+// Gasto del dia `date`. Lanza si el dato falta o no es fiable.
+export function readGoogleDay(csvText, { date, timeZone, minHours }) {
+  const [header = [], ...body] = parseCsv(csvText);
+  const names = header.map(h => h.trim());
+  // Una hoja sin publicar responde 200 con una pagina de login: se nota aqui.
+  if (COLUMNS.some(c => !names.includes(c))) {
+    throw new Error('la hoja de Google no tiene las columnas esperadas');
+  }
+
+  const rows = body
+    .map(cells => Object.fromEntries(COLUMNS.map(c => [c, (cells[names.indexOf(c)] ?? '').trim()])))
+    .filter(r => r.date === date)
+    .map(r => ({ ...r, updatedAt: Date.parse(r.updated_at) }));
+  if (rows.length === 0) throw new Error(`la hoja de Google no trae el ${date}`);
+
+  if (rows.some(r => Number.isNaN(r.updatedAt))) {
+    throw new Error(`fecha de actualizacion no valida en la hoja de Google (${date})`);
+  }
+  // Si el dia sale repetido, vale la lectura mas reciente.
+  const row = rows.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));
+
+  if (!/^\d+$/.test(row.cost_micros) || !/^[A-Z]{3}$/.test(row.currency)) {
+    throw new Error(`importe o moneda no validos en la hoja de Google (${date})`);
+  }
+  if (row.timezone !== timeZone) {
+    throw new Error(`Google cierra el dia en ${row.timezone || 'zona desconocida'} y Meta en ${timeZone}`);
+  }
+  const readyAt = dayCloseInstant(date, timeZone).getTime() + minHours * 3600000;
+  if (row.updatedAt < readyAt) {
+    throw new Error(`el gasto de Google no se actualiza desde ${row.updated_at}`);
+  }
+
+  return { spendNative: Number(row.cost_micros) / 1e6, currency: row.currency };
+}
+
+async function download(csvUrl) {
+  let lastError;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(csvUrl, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (res.ok) return await res.text();
+      lastError = `HTTP ${res.status}`;
+    } catch (err) {
+      // Solo el tipo de error: el mensaje puede llevar la URL, que es un secret.
+      lastError = err.name;
+    }
+    if (attempt < MAX_ATTEMPTS) await new Promise(r => setTimeout(r, 1500 * attempt));
+  }
+  throw new Error(`no se pudo leer la hoja de Google (${lastError})`);
+}
+
+export async function fetchGoogleAdsDay(csvUrl, options) {
+  const day = readGoogleDay(await download(csvUrl), options);
+  console.log(`[Google] Raw spend for ${options.date}: ${day.spendNative} ${day.currency}`);
+  return day;
+}
+
+// Estado de Google para el reporte: null si no esta configurado.
+// `getRate(moneda)` devuelve { rate, exact }. Sin tipo exacto no hay gasto: el
+// respaldo 1:1 de Meta no se usa aqui.
+export async function resolveGoogle(csvUrl, options, getRate, fetchDay = fetchGoogleAdsDay) {
+  if (!csvUrl) return null;
+  try {
+    const day = await fetchDay(csvUrl, options);
+    const fx = await getRate(day.currency);
+    if (!fx.exact) throw new Error(`sin tipo de cambio para ${day.currency}`);
+    return { ok: true, ...day, rate: fx.rate, spend: day.spendNative * fx.rate };
+  } catch (err) {
+    console.error(`[Google] ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
+
+// Meta + Google, en la moneda de la tienda. null si Google no esta configurado.
+export function totalAds({ adSpend, shopifyRevenue, newCustomers }, google, metaFxExact) {
+  if (!google) return null;
+  if (!google.ok) return { ok: false, error: 'falta el gasto de Google' };
+  if (!metaFxExact) return { ok: false, error: 'falta el tipo de cambio de Meta' };
+  const spend = adSpend + google.spend;
+  return {
+    ok: true,
+    spend,
+    mer: spend > 0 ? shopifyRevenue / spend : null,
+    costPerNew: newCustomers?.ok && newCustomers.newOrders > 0
+      ? spend / newCustomers.newOrders
+      : null,
+  };
+}

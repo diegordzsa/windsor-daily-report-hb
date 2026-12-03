@@ -12,6 +12,9 @@ on:
         description: 'Recorrer todo el camino real pero escribir el reporte en el log en vez de en Slack'
         type: boolean
         default: false
+      report_date:
+        description: 'Dia a probar (YYYY-MM-DD). Solo con dry_run. Vacio = ayer'
+        required: false
 
 jobs:
   report:
@@ -45,5 +48,9 @@ jobs:
           REPORT_TIMEZONE: 'Europe/Madrid'
           SUBSCRIPTION_TIMEZONE: 'Europe/Madrid'  # dia natural de los cobros
 
+          # Opcional: gasto de Google Ads. Sin el secret el reporte sale solo con Meta.
+          GOOGLE_ADS_SHEET_CSV_URL: ${{ secrets.GOOGLE_ADS_SHEET_CSV_URL }}
+
           DRY_RUN: ${{ inputs.dry_run }}
+          REPORT_DATE: ${{ inputs.report_date }}
         run: node src/report.js

@@ -73,6 +73,34 @@ después.
 3. Ejecutar el workflow con `dry_run: true` y comprobar que el total cuadra con
    la suma de las líneas del desglose.
 
+## Google Ads
+
+El gasto de Google llega así: Google Ads → script cada hora → Google Sheet →
+reporte. Sin el secret `GOOGLE_ADS_SHEET_CSV_URL` el reporte sale solo con Meta.
+
+**Instalación**
+
+1. Crear una Google Sheet vacía, solo para esto. Copiar su URL.
+2. En Google Ads, dentro de la cuenta que gasta (no en el administrador):
+   *Herramientas > Acciones masivas > Secuencias de comandos > +*.
+3. Pegar `google-ads/export-spend.js`, poner la URL en `SPREADSHEET_URL`,
+   autorizar y ejecutar una vez. Carga desde el 2026-11-01.
+4. Programarlo **cada hora**.
+5. En la Sheet: *Archivo > Compartir > Publicar en la web*, pestaña `daily`,
+   formato **CSV**. Dejar activada la republicación automática.
+6. Guardar esa URL en GitHub como secret `GOOGLE_ADS_SHEET_CSV_URL`.
+7. Ejecutar con `dry_run` y un `report_date`, y comparar con el panel de Google.
+
+**Ojo:** quien tenga la URL del CSV puede ver el gasto. No poner nada más en la
+hoja.
+
+**Qué cambia:** MER y costo por cliente nuevo pasan a usar Meta + Google. No son
+comparables con los días anteriores. ROAS de Meta y CPO no cambian.
+
+**Cuándo sale n/d:** falta el día, la hoja no se actualizó al menos 3 h después
+del cierre, la zona horaria no es la de Meta, o no hay tipo de cambio. Un 0
+escrito por el script es un 0 real.
+
 ## Zonas horarias y monedas (MEDIDAS, no supuestas)
 
 Medido el 2026-07-29/30 con un workflow temporal de solo lectura.

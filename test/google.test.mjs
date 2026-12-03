@@ -1,0 +1,97 @@
+// node --test "test/*.test.mjs"
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCsv, readGoogleDay, resolveGoogle, totalAds, fetchGoogleAdsDay } from '../src/google.js';
+import { formatReport } from '../src/slack.js';
+
+const H = 'date,cost_micros,currency,timezone,updated_at\r\n';
+// El 28-nov cierra en Madrid a las 23:00 UTC; con 3 h, fiable desde las 02:00 UTC.
+const OPT = { date: '2026-11-28', timeZone: 'Europe/Madrid', minHours: 3 };
+const row = (micros, at = '2026-11-29T07:00:00.000Z', tz = 'Europe/Madrid', cur = 'USD') =>
+  `2026-11-28,${micros},${cur},${tz},${at}\r\n`;
+
+test('CSV: comas, comillas, BOM y ultima linea sin salto', () => {
+  assert.deepEqual(parseCsv('\uFEFFa,"b,1","c ""x"""\r\n1,2,3'), [['a', 'b,1', 'c "x"'], ['1', '2', '3']]);
+});
+test('dia presente', () => {
+  assert.deepEqual(readGoogleDay(H + row('50120000'), OPT), { spendNative: 50.12, currency: 'USD' });
+});
+test('gasto 0 es un dato valido', () => {
+  assert.equal(readGoogleDay(H + row('0'), OPT).spendNative, 0);
+});
+test('dia repetido: gana el mas reciente', () => {
+  const csv = H + row('2000000') + row('1000000', '2026-11-29T03:00:00.000Z');
+  assert.equal(readGoogleDay(csv, OPT).spendNative, 2);
+});
+test('el limite de 3 h es exacto', () => {
+  readGoogleDay(H + row('1', '2026-11-29T02:00:00.000Z'), OPT);
+  assert.throws(() => readGoogleDay(H + row('1', '2026-11-29T01:59:59.000Z'), OPT), /no se actualiza/);
+});
+test('lo que no es fiable falla', () => {
+  assert.throws(() => readGoogleDay(H, OPT), /no trae/);
+  assert.throws(() => readGoogleDay('<html>login</html>', OPT), /columnas/);
+  assert.throws(() => readGoogleDay(H + row('1', undefined, 'America/Mexico_City'), OPT), /cierra el dia/);
+  for (const bad of ['', '"12,34"', '12.34', '-5']) {
+    assert.throws(() => readGoogleDay(H + row(bad), OPT), /importe/);
+  }
+  assert.throws(() => readGoogleDay(H + row('1', 'ayer'), OPT), /actualizacion/);
+});
+test('el error de red no ensena la URL', async () => {
+  await assert.rejects(fetchGoogleAdsDay('no-es-url-SECRETO', OPT), err => !err.message.includes('SECRETO'));
+});
+
+const day = async () => ({ spendNative: 50, currency: 'USD' });
+const usd = async () => ({ rate: 0.9, exact: true });
+test('sin URL no hay Google', async () => assert.equal(await resolveGoogle('', OPT, usd, day), null));
+test('convierte a euros', async () => {
+  assert.equal((await resolveGoogle('u', OPT, usd, day)).spend, 45);
+});
+test('sin tipo de cambio no usa 1:1', async () => {
+  const g = await resolveGoogle('u', OPT, async () => ({ rate: 1, exact: false }), day);
+  assert.equal(g.ok, false);
+});
+
+const base = {
+  adSpend: 300, adSpendNative: 333, shopifyRevenue: 1035, shopifyOrders: 20, shopifyAOV: 51,
+  metaROAS: 2, merROAS: 3.45, cpo: 10, metaAttributedRevenue: 600, firstSubOrders: 1, recurringOrders: 2,
+  perAccount: [], newCustomers: { ok: true, newOrders: 10, returningOrders: 10, costPerNew: 30 },
+};
+const G = { ok: true, spendNative: 50, currency: 'USD', rate: 0.9, spend: 45 };
+const render = (google, m = base, fxExact = true) => formatReport({
+  date: '2026-11-28', diagnosis: 'x', hoursElapsed: 9, accountTz: 'Europe/Madrid',
+  fx: { rate: 0.9, exact: fxExact }, shopifyFunnel: null,
+  metrics: { ...m, google, totalAds: totalAds(m, google, fxExact) },
+});
+
+test('total = Meta + Google y MER sobre el total', () => {
+  assert.deepEqual(totalAds(base, G, true), { ok: true, spend: 345, mer: 3, costPerNew: 34.5 });
+});
+test('gasto total 0: MER n/d, no infinito', () => {
+  assert.equal(totalAds({ ...base, adSpend: 0 }, { ...G, spend: 0 }, true).mer, null);
+});
+test('sin Google el texto es el de siempre', () => {
+  const t = render(null);
+  assert.match(t, /ROAS \(Meta\): 2,00x \| MER: 3,45x/);
+  assert.match(t, /Costo por cliente nuevo: €30,00/);
+  assert.doesNotMatch(t, /Google/);
+});
+test('con Google', () => {
+  const t = render(G);
+  console.log(t);
+  assert.match(t, /Gasto: €45,00 \(US\$50,00\)/);
+  assert.match(t, /Gasto total: €345,00/);
+  assert.match(t, /MER: 3,00x/);
+  assert.match(t, /Costo por cliente nuevo: €34,50/);
+  assert.equal(t.match(/MER:/g).length, 1);
+  assert.equal(t.match(/cliente nuevo:/g).length, 1);
+});
+test('Google sin dato: total n/d y el resto sale', () => {
+  const t = render({ ok: false, error: 'motivo' });
+  assert.match(t, /Gasto: n\/d — motivo/);
+  assert.match(t, /MER: n\/d/);
+  assert.match(t, /Costo por cliente nuevo: n\/d$/m);
+  assert.match(t, /Net Sales/);
+});
+test('sin tipo de cambio de Meta no hay total', () => {
+  assert.match(render({ ...G, currency: 'EUR', rate: 1 }, base, false), /Gasto total: n\/d/);
+});

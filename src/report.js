@@ -3,12 +3,13 @@ import {
   fetchShopifyFunnel, fetchNewCustomerOrders,
 } from './shopify.js';
 import { fetchAllMetaAds, fetchAllMetaAccounts } from './meta.js';
+import { resolveGoogle, totalAds } from './google.js';
 import { generateDiagnosis } from './claude.js';
 import { sendToSlack, formatReport } from './slack.js';
-import { hoursSinceClose, yesterdayInTimezone, dayCloseInstant } from './freshness.js';
+import { hoursSinceClose, yesterdayInTimezone, dayCloseInstant, addDays } from './freshness.js';
 import {
   STORE_NAME, STORE_CURRENCY, META_CURRENCY,
-  META_ACCOUNT_TIMEZONE, MIN_HOURS_AFTER_CLOSE,
+  META_ACCOUNT_TIMEZONE, MIN_HOURS_AFTER_CLOSE, GOOGLE_ADS_SHEET_CSV_URL,
 } from './config.js';
 
 const SHOPIFY_CLIENT_ID = process.env.SHOPIFY_CLIENT_ID;
@@ -25,6 +26,23 @@ if (!SHOPIFY_CLIENT_ID || !SHOPIFY_CLIENT_SECRET || !META_ACCESS_TOKEN || !ANTHR
 // Modo de verificacion: recorre el camino real y escribe el reporte en el log
 // en vez de en Slack. Sirve para probar cambios sin publicar.
 const DRY_RUN = process.env.DRY_RUN === 'true' || process.env.DRY_RUN === '1';
+
+// Dia a reportar, solo para pruebas: un dia viejo se convertiria con el tipo de
+// cambio de hoy, asi que no se publica.
+const REPORT_DATE = (process.env.REPORT_DATE || '').trim();
+if (REPORT_DATE) {
+  const real = /^\d{4}-\d{2}-\d{2}$/.test(REPORT_DATE)
+    && !Number.isNaN(Date.parse(`${REPORT_DATE}T00:00:00Z`))
+    && addDays(REPORT_DATE, 0) === REPORT_DATE;
+  if (!real) {
+    console.error(`REPORT_DATE no es una fecha valida (YYYY-MM-DD): ${REPORT_DATE}`);
+    process.exit(1);
+  }
+  if (!DRY_RUN) {
+    console.error('REPORT_DATE solo se puede usar con DRY_RUN.');
+    process.exit(1);
+  }
+}
 
 async function deliver(text) {
   if (DRY_RUN) {
@@ -76,7 +94,7 @@ async function run() {
     process.exit(1);
   }
 
-  const reportDate = yesterdayInTimezone(accountTz);
+  const reportDate = REPORT_DATE || yesterdayInTimezone(accountTz);
   const closeInstant = dayCloseInstant(reportDate, accountTz);
   const hoursElapsed = hoursSinceClose(reportDate, accountTz);
 
@@ -193,6 +211,14 @@ async function run() {
   const metrics = calculateMetrics(metaData, shopifyData, fx.rate, subscriptionCharges, accounts);
   console.log(`[Debug] Orders: ${metrics.shopifyOrders}, Net Sales: ${metrics.shopifyRevenue.toFixed(2)}, 1st Sub: ${metrics.firstSubOrders}, Recurring: ${metrics.recurringOrders}`);
 
+  // Google no bloquea el reporte: sin dato fiable sale en n/d.
+  const google = await resolveGoogle(
+    GOOGLE_ADS_SHEET_CSV_URL,
+    { date: reportDate, timeZone: accountTz, minHours: MIN_HOURS_AFTER_CLOSE },
+    currency => (currency === META_CURRENCY ? fx : fetchFxRate(currency, STORE_CURRENCY)),
+  );
+  metrics.google = google;
+
   // Costo por cliente nuevo = gasto de Meta (ya en STORE_CURRENCY) / ordenes de
   // clientes nuevos. Con 0 clientes nuevos no esta definido: null, no Infinity.
   metrics.newCustomers = newCustomers?.ok
@@ -201,6 +227,9 @@ async function run() {
         costPerNew: newCustomers.newOrders > 0 ? metrics.adSpend / newCustomers.newOrders : null,
       }
     : newCustomers;
+
+  // Con Google, MER y costo por cliente nuevo salen del gasto total.
+  metrics.totalAds = totalAds(metrics, google, fx.exact);
 
   let diagnosis;
   try {

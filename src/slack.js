@@ -41,18 +41,21 @@ export function formatReport({ date, metrics, diagnosis, hoursElapsed, accountTz
     ...shopifyFunnelLines(shopifyFunnel),
     `:loudspeaker: *PAID ADS (Meta)*`,
     ...spendBlock(metrics),
-    `  ROAS (Meta): ${ratio(metrics.metaROAS)} | MER: ${ratio(metrics.merROAS)}`,
+    metrics.google
+      ? `  ROAS (Meta): ${ratio(metrics.metaROAS)}`
+      : `  ROAS (Meta): ${ratio(metrics.metaROAS)} | MER: ${ratio(metrics.merROAS)}`,
     `  CPO: ${money(metrics.cpo, STORE_CURRENCY)}`,
-    ...newCustomerLines(metrics.newCustomers),
+    ...(metrics.google ? [] : newCustomerLines(metrics.newCustomers)),
     `  Revenue atribuido: ${money(metrics.metaAttributedRevenue, STORE_CURRENCY)}`,
     // Sin bloque FUNNEL (Meta): Alberto lo pidio fuera el 2026-11-21 porque
     // las cifras del pixel no cuadran. El funnel que vale es el de Shopify.
     ``,
+    ...googleLines(metrics),
     `:robot_face: *DIAGNOSTICO (Claude)*`,
     ...toSlackMrkdwn(diagnosis).split('\n').map(line => `  ${line}`),
     ``,
     `━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    ...footer({ date, hoursElapsed, accountTz, fx }),
+    ...footer({ date, hoursElapsed, accountTz, fx, google: metrics.google }),
   ];
 
   return lines.join('\n');
@@ -84,15 +87,38 @@ function spendBlock(metrics) {
 // Cuanto cuesta un cliente nuevo: gasto de Meta / ordenes de clientes nuevos
 // segun Shopify. Si no hay dato o no hubo clientes nuevos, se dice; no se
 // pinta un 0 ni se divide entre cero.
-function newCustomerLines(nc) {
+function newCustomerLines(nc, total) {
   if (!nc) return [];
   if (!nc.ok) return [`  Costo por cliente nuevo: n/d — ${nc.error}`];
-  const total = nc.newOrders + nc.returningOrders;
+  const orders = nc.newOrders + nc.returningOrders;
+  const cost = total ? total.costPerNew : nc.costPerNew;
+  const missing = nc.newOrders === 0 ? 'n/d (0 clientes nuevos)' : 'n/d';
   return [
-    `  Clientes nuevos (Shopify): ${int(nc.newOrders)} de ${int(total)} órdenes`,
-    `  Costo por cliente nuevo: ${nc.costPerNew == null
-      ? 'n/d (0 clientes nuevos)'
-      : money(nc.costPerNew, STORE_CURRENCY)}`,
+    `  Clientes nuevos (Shopify): ${int(nc.newOrders)} de ${int(orders)} órdenes`,
+    `  Costo por cliente nuevo: ${cost == null ? missing : money(cost, STORE_CURRENCY)}`,
+  ];
+}
+
+// Gasto de Google y total Meta + Google. Vacio si Google no esta configurado.
+// Un gasto parcial daria un MER falso: si falta Google, el total sale en n/d.
+function googleLines({ google, totalAds, newCustomers }) {
+  if (!google) return [];
+  const native = google.ok && google.currency !== STORE_CURRENCY
+    ? ` (${money(google.spendNative, google.currency)})`
+    : '';
+  return [
+    `:mag_right: *PAID ADS (Google)*`,
+    google.ok
+      ? `  Gasto: ${money(google.spend, STORE_CURRENCY)}${native}`
+      : `  Gasto: n/d — ${google.error}`,
+    ``,
+    `:heavy_plus_sign: *TOTAL ADS (Meta + Google)*`,
+    totalAds.ok
+      ? `  *Gasto total: ${money(totalAds.spend, STORE_CURRENCY)}*`
+      : `  Gasto total: n/d — ${totalAds.error}`,
+    `  MER: ${totalAds.mer == null ? 'n/d' : ratio(totalAds.mer)}`,
+    ...newCustomerLines(newCustomers, totalAds),
+    ``,
   ];
 }
 
@@ -127,7 +153,7 @@ function toSlackMrkdwn(text) {
     .trim();
 }
 
-function footer({ date, hoursElapsed, accountTz, fx }) {
+function footer({ date, hoursElapsed, accountTz, fx, google }) {
   const out = [];
 
   if (Number.isFinite(hoursElapsed)) {
@@ -143,6 +169,10 @@ function footer({ date, hoursElapsed, accountTz, fx }) {
         ? `_Meta factura en ${META_CURRENCY}; convertido a ${STORE_CURRENCY} a ${num(fx.rate, 5)} (frankfurter.app)._`
         : `_:warning: Tasa ${META_CURRENCY}→${STORE_CURRENCY} no disponible: cifras sin convertir (1:1)._`
     );
+  }
+
+  if (google?.ok && google.currency !== STORE_CURRENCY) {
+    out.push(`_Google factura en ${google.currency}; convertido a ${STORE_CURRENCY} a ${num(google.rate, 5)}._`);
   }
 
   out.push(`_Envio programado: ${REPORT_TIME_LABEL}._`);

@@ -15,12 +15,25 @@ function shopifyFunnelSection(funnel) {
 - Conversion: ${p(funnel.conversionRate)} (${funnel.completedSessions})`;
 }
 
-function newCustomerPromptLine(nc, m) {
+function newCustomerPromptLine(nc, m, total) {
   if (!nc?.ok) return '- Costo por cliente nuevo: no disponible hoy. No lo analices.';
-  const cost = nc.costPerNew == null ? 'n/d (0 clientes nuevos)' : m(nc.costPerNew);
+  const value = total ? total.costPerNew : nc.costPerNew;
+  const cost = value == null ? 'n/d, no lo analices' : m(value);
   return `- Clientes nuevos segun Shopify (primera compra): ${nc.newOrders} ordenes; `
     + `de clientes que ya habian comprado: ${nc.returningOrders}\n`
-    + `- Costo por cliente nuevo (gasto Meta / ordenes de clientes nuevos): ${cost}`;
+    + `- Costo por cliente nuevo (gasto ${total ? 'Meta + Google' : 'Meta'} / ordenes de clientes nuevos): ${cost}`;
+}
+
+// Google Ads y total. Vacio si Google no esta configurado.
+function googleSection({ google, totalAds }, m) {
+  if (!google) return '';
+  if (!totalAds.ok) {
+    const spend = google.ok ? m(google.spend) : 'no disponible hoy';
+    return `\n\nGOOGLE ADS:\n- Gasto: ${spend}`
+      + '\n- Gasto total Meta + Google: no disponible hoy. No analices el MER.';
+  }
+  return `\n\nGOOGLE ADS (solo se conoce el gasto):\n- Gasto: ${m(google.spend)}`
+    + `\n- Gasto total Meta + Google: ${m(totalAds.spend)}`;
 }
 
 export async function generateDiagnosis(metrics, shopifyFunnel) {
@@ -38,6 +51,9 @@ export async function generateDiagnosis(metrics, shopifyFunnel) {
     ? `\n- Desglose del gasto por cuenta: ${accounts.map(a => `${a.label} ${m(a.spend)}`).join(' · ')}`
     : '';
 
+  const mer = metrics.totalAds ? metrics.totalAds.mer : metrics.merROAS;
+  const merText = mer == null ? 'n/d' : `${mer.toFixed(2)}x`;
+
   const prompt = `Eres un analista de ecommerce DTC. Tienes los siguientes datos de ayer para ${STORE_NAME}.
 Todas las cifras monetarias estan en ${STORE_CURRENCY}. Las cuentas de Meta facturan en ${META_CURRENCY} y ya se han convertido.
 
@@ -48,10 +64,10 @@ METRICAS PAID (Meta Ads):
 - Compras (atribuidas Meta): ${metrics.metaOrders}
 - Revenue atribuido por Meta: ${m(metrics.metaAttributedRevenue)}
 - ROAS Meta (atribuido): ${metrics.metaROAS.toFixed(2)}x
-- MER-ROAS (Shopify revenue / ad spend): ${metrics.merROAS.toFixed(2)}x
+- MER-ROAS (Shopify revenue / ${metrics.totalAds ? 'gasto Meta + Google' : 'ad spend'}): ${merText}
 - CPO: ${m(metrics.cpo)}
 - CTR: ${metrics.ctr.toFixed(2)}%
-${newCustomerPromptLine(metrics.newCustomers, m)}
+${newCustomerPromptLine(metrics.newCustomers, m, metrics.totalAds)}${googleSection(metrics, m)}
 
 METRICAS SHOPIFY (fuente de verdad):
 - Revenue neto: ${m(metrics.shopifyRevenue)}

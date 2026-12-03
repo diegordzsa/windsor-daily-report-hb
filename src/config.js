@@ -23,6 +23,10 @@ export const SHOPIFY_ANALYTICS_API_VERSION = '2025-10';
 export const META_AD_ACCOUNTS = ['2217973965310655', '3274402022747854'];
 export const GRAPH_API_VERSION = 'v21.0';
 
+// Hoja con el gasto diario de Google Ads, publicada como CSV (ver SETUP.md).
+// Opcional: sin ella el reporte sale solo con Meta.
+export const GOOGLE_ADS_SHEET_CSV_URL = (process.env.GOOGLE_ADS_SHEET_CSV_URL || '').trim();
+
 // Moneda en la que Shopify factura. Meta gasta en otra: no son intercambiables.
 export const STORE_CURRENCY = process.env.STORE_CURRENCY || 'EUR';
 export const META_CURRENCY = process.env.META_CURRENCY || 'USD';
