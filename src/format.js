@@ -3,6 +3,10 @@
 
 import { STORE_LOCALE } from './config.js';
 
+// En espanol la regla normal no pone punto de miles con 4 cifras: salia
+// "9657,72" en una linea y "19.657,72" en la de al lado. Siempre con punto.
+const GROUPING = { useGrouping: 'always' };
+
 const SYMBOLS = {
   EUR: '€',
   USD: 'US$',
@@ -12,20 +16,20 @@ const SYMBOLS = {
 
 export function money(n, currency, locale = STORE_LOCALE) {
   const amount = Number(n || 0).toLocaleString(locale, {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
+    ...GROUPING, minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
   const symbol = SYMBOLS[currency] ?? `${currency} `;
   return `${symbol}${amount}`;
 }
 
 export function int(n, locale = STORE_LOCALE) {
-  return Number(n || 0).toLocaleString(locale);
+  return Number(n || 0).toLocaleString(locale, GROUPING);
 }
 
 // Decimal en la convencion del locale: en es-ES es coma, igual que el dinero.
 export function num(n, digits = 2, locale = STORE_LOCALE) {
   return Number(n || 0).toLocaleString(locale, {
-    minimumFractionDigits: digits, maximumFractionDigits: digits,
+    ...GROUPING, minimumFractionDigits: digits, maximumFractionDigits: digits,
   });
 }
 

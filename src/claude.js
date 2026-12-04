@@ -36,9 +36,29 @@ function googleSection({ google, totalAds }, m) {
     + `\n- Gasto total Meta + Google: ${m(totalAds.spend)}`;
 }
 
+// Que parte del revenue de Shopify se atribuye Meta. Se calcula aqui: el
+// modelo lo estimaba a ojo y llego a decir "menos de la mitad" con un 67%.
+// Puede pasar del 100%, porque Meta cuenta ventas que tambien atribuyen otros.
+export function metaShareText({ metaAttributedRevenue, shopifyRevenue }) {
+  if (!(shopifyRevenue > 0)) return 'n/d (sin revenue en Shopify)';
+  return `${Math.round((metaAttributedRevenue / shopifyRevenue) * 100)}%`;
+}
+
 export async function generateDiagnosis(metrics, shopifyFunnel) {
   const client = new Anthropic();
+  const prompt = buildPrompt(metrics, shopifyFunnel);
 
+  const message = await client.messages.create({
+    model: 'claude-sonnet-4-6',
+    // Holgado a proposito: con 300 la respuesta se cortaba a media frase.
+    max_tokens: 600,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  return message.content[0].text;
+}
+
+export function buildPrompt(metrics, shopifyFunnel) {
   // Todas las cifras monetarias van en STORE_CURRENCY y con su simbolo correcto.
   // Etiquetar el gasto nativo de Meta con el simbolo de la tienda le haria
   // razonar con un gasto inflado por el tipo de cambio.
@@ -54,7 +74,7 @@ export async function generateDiagnosis(metrics, shopifyFunnel) {
   const mer = metrics.totalAds ? metrics.totalAds.mer : metrics.merROAS;
   const merText = mer == null ? 'n/d' : `${mer.toFixed(2)}x`;
 
-  const prompt = `Eres un analista de ecommerce DTC. Tienes los siguientes datos de ayer para ${STORE_NAME}.
+  return `Eres un analista de ecommerce DTC. Tienes los siguientes datos de ayer para ${STORE_NAME}.
 Todas las cifras monetarias estan en ${STORE_CURRENCY}. Las cuentas de Meta facturan en ${META_CURRENCY} y ya se han convertido.
 
 METRICAS PAID (Meta Ads):
@@ -63,6 +83,7 @@ METRICAS PAID (Meta Ads):
 - Link Clicks: ${metrics.linkClicks}
 - Compras (atribuidas Meta): ${metrics.metaOrders}
 - Revenue atribuido por Meta: ${m(metrics.metaAttributedRevenue)}
+- Parte del revenue de Shopify que Meta se atribuye: ${metaShareText(metrics)}
 - ROAS Meta (atribuido): ${metrics.metaROAS.toFixed(2)}x
 - MER-ROAS (Shopify revenue / ${metrics.totalAds ? 'gasto Meta + Google' : 'ad spend'}): ${merText}
 - CPO: ${m(metrics.cpo)}
@@ -84,15 +105,9 @@ Responde exactamente tres lineas, una por punto, sin numerarlas ni titularlas:
 Formato obligatorio:
 - Espanol, directo, sin introducciones ni cierres.
 - Maximo 35 palabras por linea.
+- Si hablas de que parte del revenue se atribuye Meta, usa exactamente el
+  porcentaje dado. No calcules porcentajes ni proporciones que no esten arriba.
 - Texto plano. Nada de markdown: ni **negrita**, ni ##, ni vinietas. Esto se
   publica en Slack, donde ** no es negrita y se ve como asteriscos sueltos.`;
 
-  const message = await client.messages.create({
-    model: 'claude-sonnet-4-6',
-    // Holgado a proposito: con 300 la respuesta se cortaba a media frase.
-    max_tokens: 600,
-    messages: [{ role: 'user', content: prompt }],
-  });
-
-  return message.content[0].text;
 }
