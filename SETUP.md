@@ -78,6 +78,22 @@ después.
 El gasto de Google llega así: Google Ads → script cada hora → Google Sheet →
 reporte. Sin el secret `GOOGLE_ADS_SHEET_CSV_URL` el reporte sale solo con Meta.
 
+| Cuenta | Moneda | Zona horaria |
+|---|---|---|
+| `270-237-5509` | USD | `America/New_York` (Google no deja cambiarla) |
+
+**Días de Madrid, no de Nueva York.** Meta y la tienda cuentan el día en
+Madrid. Un día de Nueva York empieza a las 06:00 de Madrid (05:00 en unas
+semanas de marzo, octubre y noviembre), así que su gasto no cuadraría con las
+ventas del día. Por eso el script pide el gasto **hora a hora** y suma las 24
+horas del día de Madrid: de 18:00 del día anterior a 17:59, hora de Nueva York.
+El día de Madrid cierra a medianoche y el dato está listo a las 03:00, antes del
+reporte. Los días de cambio de horario duran 23 o 25 horas, igual que en Meta.
+
+Consecuencia: la cifra de un día en la hoja **no coincide** con la de ese día
+en el panel de Google Ads, que usa días de Nueva York. Las campañas empezaron el
+20-nov en Nueva York, así que el 20-nov de Madrid solo tiene 18 horas de gasto.
+
 **Instalación**
 
 1. Crear una Google Sheet vacía, solo para esto. Copiar su URL.
@@ -89,7 +105,16 @@ reporte. Sin el secret `GOOGLE_ADS_SHEET_CSV_URL` el reporte sale solo con Meta.
 5. En la Sheet: *Archivo > Compartir > Publicar en la web*, pestaña `daily`,
    formato **CSV**. Dejar activada la republicación automática.
 6. Guardar esa URL en GitHub como secret `GOOGLE_ADS_SHEET_CSV_URL`.
-7. Ejecutar con `dry_run` y un `report_date`, y comparar con el panel de Google.
+7. Ejecutar con `dry_run` y un `report_date`, y comparar con la hoja.
+
+**Al cambiar el script.** Pegar la versión nueva sobre la anterior y ejecutarla
+una vez a mano. Si la hoja tiene filas de otra zona horaria, las rehace todas
+desde el 1-nov.
+
+**Comprobar un día contra Google Ads.** En *Campañas*, poner el rango del día
+anterior y del día, y desglosar por hora (*Segmento > Hora del día*). Sumar de
+18:00 a 23:00 del día anterior y de 00:00 a 17:00 del día. Debe dar la cifra de
+la hoja dividida entre 1.000.000.
 
 **Ojo:** quien tenga la URL del CSV puede ver el gasto. No poner nada más en la
 hoja.
@@ -98,7 +123,8 @@ hoja.
 comparables con los días anteriores. ROAS de Meta y CPO no cambian.
 
 **Cuándo sale n/d:** falta el día, la hoja no se actualizó al menos 3 h después
-del cierre, la zona horaria no es la de Meta, o no hay tipo de cambio. Un 0
+del cierre, la zona de la columna `timezone` no es la de Meta (el script escribe
+`Europe/Madrid`), o no hay tipo de cambio. Un 0
 escrito por el script es un 0 real.
 
 ## Zonas horarias y monedas (MEDIDAS, no supuestas)

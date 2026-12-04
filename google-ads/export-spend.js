@@ -2,16 +2,23 @@
 // comandos), dentro de la cuenta que gasta, no en el administrador (MCC).
 // Programar cada hora. No lo ejecuta GitHub: esta copia es la de referencia.
 //
-// Escribe el gasto de cada dia cerrado en la pestana `daily`. Todo va como
-// texto y el importe en micros enteros, para que una hoja en espanol no lo
-// convierta en "12,34". Los dias sin gasto se escriben con 0, porque Google no
-// devuelve fila para ellos.
+// La cuenta 270-237-5509 cuenta sus dias en America/New_York y Google no deja
+// cambiarlo. Meta y la tienda cuentan en Europe/Madrid. Por eso el script pide
+// el gasto HORA A HORA y lo suma en dias de Madrid: asi el gasto y las ventas
+// cubren las mismas 24 horas. Los cambios de horario salen solos, porque cada
+// hora se convierte por su instante real.
+//
+// Escribe en la pestana `daily`. Todo va como texto y el importe en micros
+// enteros, para que una hoja en espanol no lo convierta en "12,34". Los dias
+// sin gasto se escriben con 0, porque Google no devuelve fila para ellos.
 
 var SPREADSHEET_URL = 'PEGAR_AQUI_LA_URL_DE_LA_HOJA';
 var SHEET_NAME = 'daily';
+var TARGET_TZ = 'Europe/Madrid'; // zona de los dias del reporte
 var FIRST_DAY = '2026-11-01';
 var REWRITE_DAYS = 14; // Google corrige el coste unos dias despues.
 var HEADER = ['date', 'cost_micros', 'currency', 'timezone', 'updated_at'];
+var HOUR_MS = 3600000;
 
 function addDays(day, n) {
   var d = new Date(day + 'T00:00:00Z');
@@ -19,18 +26,37 @@ function addDays(day, n) {
   return d.toISOString().slice(0, 10);
 }
 
+// Para cada hora de la cuenta ('YYYY-MM-DD|H'), el dia de Madrid al que
+// pertenece. Se recorre hora a hora en UTC, asi no hay que calcular
+// desplazamientos a mano.
+function hourToTargetDay(fromDay, toDay, accountTz) {
+  var map = {};
+  var end = Date.parse(addDays(toDay, 2) + 'T00:00:00Z');
+  for (var t = Date.parse(addDays(fromDay, -2) + 'T00:00:00Z'); t < end; t += HOUR_MS) {
+    var d = new Date(t);
+    var key = Utilities.formatDate(d, accountTz, 'yyyy-MM-dd') + '|' +
+      Number(Utilities.formatDate(d, accountTz, 'H'));
+    if (!map[key]) map[key] = Utilities.formatDate(d, TARGET_TZ, 'yyyy-MM-dd');
+  }
+  return map;
+}
+
 function main() {
   var account = AdsApp.currentAccount();
   var currency = account.getCurrencyCode();
-  var timezone = account.getTimeZone();
+  var accountTz = account.getTimeZone();
   var now = new Date();
-  var yesterday = addDays(Utilities.formatDate(now, timezone, 'yyyy-MM-dd'), -1);
+  var yesterday = addDays(Utilities.formatDate(now, TARGET_TZ, 'yyyy-MM-dd'), -1);
 
   var book = SpreadsheetApp.openByUrl(SPREADSHEET_URL);
   var sheet = book.getSheetByName(SHEET_NAME) || book.insertSheet(SHEET_NAME);
   var byDay = {};
   sheet.getDataRange().getDisplayValues().forEach(function (r) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(r[0])) byDay[r[0]] = r.slice(0, HEADER.length);
+    // Las filas de otra zona (la version anterior escribia dias de Nueva
+    // York) se descartan y se rehacen.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3] === TARGET_TZ) {
+      byDay[r[0]] = r.slice(0, HEADER.length);
+    }
   });
 
   var from = Object.keys(byDay).length === 0 ? FIRST_DAY : addDays(yesterday, 1 - REWRITE_DAYS);
@@ -39,22 +65,25 @@ function main() {
     if (!byDay[gap]) { from = gap; break; }
   }
 
+  var toTargetDay = hourToTargetDay(from, yesterday, accountTz);
   var cost = {};
   var rows = AdsApp.search(
-    'SELECT segments.date, metrics.cost_micros FROM customer ' +
-    "WHERE segments.date BETWEEN '" + from + "' AND '" + yesterday + "'"
+    'SELECT segments.date, segments.hour, metrics.cost_micros FROM customer ' +
+    "WHERE segments.date BETWEEN '" + addDays(from, -1) + "' AND '" + addDays(yesterday, 1) + "'"
   );
   while (rows.hasNext()) {
     var row = rows.next();
-    var key = row.segments.date;
-    cost[key] = (cost[key] || 0) + Number(row.metrics.costMicros || 0);
+    var day = toTargetDay[row.segments.date + '|' + Number(row.segments.hour)];
+    if (day) cost[day] = (cost[day] || 0) + Number(row.metrics.costMicros || 0);
   }
 
-  for (var day = from; day <= yesterday; day = addDays(day, 1)) {
-    byDay[day] = [day, String(cost[day] || 0), currency, timezone, now.toISOString()];
+  for (var d = from; d <= yesterday; d = addDays(d, 1)) {
+    byDay[d] = [d, String(cost[d] || 0), currency, TARGET_TZ, now.toISOString()];
   }
 
-  var out = [HEADER].concat(Object.keys(byDay).sort().map(function (d) { return byDay[d]; }));
+  var out = [HEADER].concat(Object.keys(byDay).sort().map(function (k) { return byDay[k]; }));
+  sheet.clearContents();
   sheet.getRange(1, 1, out.length, HEADER.length).setNumberFormat('@').setValues(out);
-  Logger.log('Escrito de ' + from + ' a ' + yesterday + ' | ' + currency + ' | ' + timezone);
+  Logger.log('Dias de ' + TARGET_TZ + ' escritos de ' + from + ' a ' + yesterday +
+    ' | cuenta en ' + accountTz + ' | ' + currency);
 }
