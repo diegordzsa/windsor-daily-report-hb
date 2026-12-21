@@ -11,13 +11,18 @@
 // Escribe en la pestana `daily`. Todo va como texto y el importe en micros
 // enteros, para que una hoja en espanol no lo convierta en "12,34". Los dias
 // sin gasto se escriben con 0, porque Google no devuelve fila para ellos.
+//
+// La columna `campaigns` lleva el desglose por campana en JSON: nombre, coste en
+// micros y valor de conversion, los dos en la moneda de la cuenta. Google cuenta
+// cada conversion en la hora del clic, asi que el valor de un dia sigue subiendo
+// despues; por eso se reescriben los ultimos 14 dias.
 
 var SPREADSHEET_URL = 'PEGAR_AQUI_LA_URL_DE_LA_HOJA';
 var SHEET_NAME = 'daily';
 var TARGET_TZ = 'Europe/Madrid'; // zona de los dias del reporte
 var FIRST_DAY = '2026-11-01';
 var REWRITE_DAYS = 14; // Google corrige el coste unos dias despues.
-var HEADER = ['date', 'cost_micros', 'currency', 'timezone', 'updated_at'];
+var HEADER = ['date', 'cost_micros', 'currency', 'timezone', 'updated_at', 'campaigns'];
 var HOUR_MS = 3600000;
 
 function addDays(day, n) {
@@ -41,6 +46,42 @@ function hourToTargetDay(fromDay, toDay, accountTz) {
   return map;
 }
 
+// Coste y valor de conversion de cada campana por dia de Madrid, en JSON. Si
+// falla devuelve null: el gasto total se escribe igual, sin desglose.
+function campaignsByDay(from, to, toTargetDay) {
+  try {
+    var days = {};
+    var rows = AdsApp.search(
+      'SELECT campaign.id, campaign.name, segments.date, segments.hour, ' +
+      'metrics.cost_micros, metrics.conversions_value FROM campaign ' +
+      "WHERE segments.date BETWEEN '" + from + "' AND '" + to + "'"
+    );
+    while (rows.hasNext()) {
+      var row = rows.next();
+      var day = toTargetDay[row.segments.date + '|' + Number(row.segments.hour)];
+      if (!day) continue;
+      var byId = days[day] = days[day] || {};
+      var c = byId[row.campaign.id] = byId[row.campaign.id] ||
+        { name: row.campaign.name, cost_micros: 0, value: 0 };
+      c.cost_micros += Number(row.metrics.costMicros || 0);
+      c.value += Number(row.metrics.conversionsValue || 0);
+    }
+    var out = {};
+    Object.keys(days).forEach(function (d) {
+      out[d] = JSON.stringify(Object.keys(days[d])
+        .map(function (id) { return days[d][id]; })
+        .filter(function (c) { return c.cost_micros > 0 || c.value > 0; })
+        .map(function (c) {
+          return { name: c.name, cost_micros: c.cost_micros, value: Math.round(c.value * 100) / 100 };
+        }));
+    });
+    return out;
+  } catch (err) {
+    Logger.log('Sin desglose por campana: ' + err);
+    return null;
+  }
+}
+
 function main() {
   var account = AdsApp.currentAccount();
   var currency = account.getCurrencyCode();
@@ -55,7 +96,11 @@ function main() {
     // Las filas de otra zona (la version anterior escribia dias de Nueva
     // York) se descartan y se rehacen.
     if (/^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3] === TARGET_TZ) {
-      byDay[r[0]] = r.slice(0, HEADER.length);
+      // Las filas anteriores a una columna nueva son mas cortas: se completan,
+      // porque setValues exige que todas midan lo mismo.
+      var kept = r.slice(0, HEADER.length);
+      while (kept.length < HEADER.length) kept.push('');
+      byDay[r[0]] = kept;
     }
   });
 
@@ -77,8 +122,10 @@ function main() {
     if (day) cost[day] = (cost[day] || 0) + Number(row.metrics.costMicros || 0);
   }
 
+  var campaigns = campaignsByDay(addDays(from, -1), addDays(yesterday, 1), toTargetDay);
   for (var d = from; d <= yesterday; d = addDays(d, 1)) {
-    byDay[d] = [d, String(cost[d] || 0), currency, TARGET_TZ, now.toISOString()];
+    byDay[d] = [d, String(cost[d] || 0), currency, TARGET_TZ, now.toISOString(),
+      campaigns ? campaigns[d] || '[]' : ''];
   }
 
   var out = [HEADER].concat(Object.keys(byDay).sort().map(function (k) { return byDay[k]; }));

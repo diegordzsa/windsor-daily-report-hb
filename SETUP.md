@@ -111,6 +111,12 @@ en el panel de Google Ads, que usa días de Nueva York. Las campañas empezaron 
 una vez a mano. Si la hoja tiene filas de otra zona horaria, las rehace todas
 desde el 1-nov.
 
+**Campañas y ROAS.** La columna `campaigns` lleva, en JSON, el gasto y el valor
+de conversión de cada campaña. ROAS = valor de conversión / gasto, con las
+conversiones que la cuenta tenga marcadas como principales. Google asigna cada
+venta al día del clic, así que el ROAS de ayer es provisional y suele subir. Si
+la hoja no tiene la columna (script antiguo), el reporte sale solo con el gasto.
+
 **Comprobar un día contra Google Ads.** En *Campañas*, poner el rango del día
 anterior y del día, y desglosar por hora (*Segmento > Hora del día*). Sumar de
 18:00 a 23:00 del día anterior y de 00:00 a 17:00 del día. Debe dar la cifra de

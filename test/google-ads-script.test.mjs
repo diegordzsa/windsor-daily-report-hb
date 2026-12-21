@@ -16,7 +16,8 @@ function formatDate(date, timeZone, pattern) {
 }
 
 // Simula Google Ads: `hourly` son filas {date, hour, micros} en hora de la cuenta.
-function run({ now, hourly, sheetRows = [], accountTz = 'America/New_York' }) {
+// `failCampaigns` hace fallar solo la consulta por campana.
+function run({ now, hourly, sheetRows = [], accountTz = 'America/New_York', failCampaigns = false }) {
   let written = sheetRows;
   let query;
   const ctx = {
@@ -25,10 +26,13 @@ function run({ now, hourly, sheetRows = [], accountTz = 'America/New_York' }) {
     AdsApp: {
       currentAccount: () => ({ getCurrencyCode: () => 'USD', getTimeZone: () => accountTz }),
       search(q) {
-        query = q;
+        const byCampaign = q.includes('FROM campaign');
+        if (byCampaign && failCampaigns) throw new Error('consulta rechazada');
+        if (!byCampaign) query = q;
         const [, a, b] = q.match(/BETWEEN '(.+?)' AND '(.+?)'/);
         const rows = hourly.filter(r => r.date >= a && r.date <= b).map(r => ({
-          segments: { date: r.date, hour: r.hour }, metrics: { costMicros: String(r.micros) },
+          segments: { date: r.date, hour: r.hour }, metrics: { costMicros: String(r.micros), conversionsValue: r.value },
+          campaign: { id: r.id ?? 1, name: r.name ?? 'Marca' },
         }));
         return { hasNext: () => rows.length > 0, next: () => rows.shift() };
       },
@@ -38,7 +42,10 @@ function run({ now, hourly, sheetRows = [], accountTz = 'America/New_York' }) {
         getSheetByName: () => ({
           getDataRange: () => ({ getDisplayValues: () => written }),
           clearContents() { written = []; },
-          getRange: () => ({ setNumberFormat() { return this; }, setValues(v) { written = v; } }),
+          getRange: () => ({ setNumberFormat() { return this; }, setValues(v) {
+            assert.ok(v.every(r => r.length === v[0].length), 'filas de distinto largo');
+            written = v;
+          } }),
         }),
       }),
     },
@@ -112,4 +119,37 @@ test('con filas buenas solo reescribe los ultimos 14 dias', () => {
   const first = run({ now: NOW, hourly: everyHour('2026-10-30', '2026-11-29') }).rows;
   const { query } = run({ now: NOW, hourly: [], sheetRows: first });
   assert.match(query, /BETWEEN '2026-11-14' AND '2026-11-29'/);
+});
+
+test('campanas: suma por id en dias de Madrid y omite las que no gastan', () => {
+  const hourly = [
+    { date: '2026-11-27', hour: 17, micros: 9000000, value: 90, id: 1, name: 'Marca' }, // 23:00 del 27 en Madrid
+    { date: '2026-11-27', hour: 18, micros: 1000000, value: 10.1, id: 1, name: 'Marca' }, // 00:00 del 28
+    { date: '2026-11-28', hour: 17, micros: 2000000, value: 20.2, id: 1, name: 'Marca' }, // 23:00 del 28
+    { date: '2026-11-28', hour: 3, micros: 4000000, value: 0, id: 2, name: 'Marca' },
+    { date: '2026-11-28', hour: 3, micros: 0, value: 0, id: 3, name: 'Pausada' },
+  ];
+  const days = byDate(run({ now: NOW, hourly }).rows);
+  assert.deepEqual(JSON.parse(days['2026-11-28'][5]), [
+    { name: 'Marca', cost_micros: 3000000, value: 30.3 },
+    { name: 'Marca', cost_micros: 4000000, value: 0 },
+  ]);
+  assert.equal(days['2026-11-28'][1], '7000000');
+  assert.equal(days['2026-11-10'][5], '[]');
+});
+
+test('si falla la consulta por campana, el gasto se escribe igual', () => {
+  const day = byDate(run({ now: NOW, hourly: everyHour('2026-11-19', '2026-11-29'), failCampaigns: true }).rows)['2026-11-28'];
+  assert.equal(day[1], String(24 * 1000000));
+  assert.equal(day[5], '');
+});
+
+test('la hoja actual, sin columna de campanas, se amplia sin perder dias', () => {
+  const old = run({ now: NOW, hourly: everyHour('2026-10-30', '2026-11-29') }).rows.map(r => r.slice(0, 5));
+  const { rows } = run({ now: NOW, hourly: everyHour('2026-10-30', '2026-11-29'), sheetRows: old });
+  assert.equal(rows.length, old.length);
+  const days = byDate(rows);
+  assert.equal(days['2026-11-05'][1], String(24 * 1000000));
+  assert.equal(days['2026-11-05'][5], '');
+  assert.equal(JSON.parse(days['2026-11-28'][5])[0].cost_micros, 24 * 1000000);
 });

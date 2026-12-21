@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { money } from './format.js';
 import { STORE_NAME, STORE_CURRENCY, META_CURRENCY } from './config.js';
+import { googleRoas } from './google.js';
 
 // Funnel de sesiones de la tienda (todo el trafico, no solo Meta). Si no se
 // pudo leer, se dice para que el modelo no invente un funnel a cero.
@@ -24,6 +25,18 @@ function newCustomerPromptLine(nc, m, total) {
     + `- Costo por cliente nuevo (gasto ${total ? 'Meta + Google' : 'Meta'} / ordenes de clientes nuevos): ${cost}`;
 }
 
+// ROAS de Google, total y por campana. Vacio si no hay desglose.
+function googleRoasPrompt({ spendNative, rate, breakdown }, m) {
+  if (!breakdown?.ok) return '';
+  const x = row => {
+    const roas = googleRoas(row);
+    return roas == null ? 'n/d' : `${roas.toFixed(2)}x`;
+  };
+  return `\n- ROAS Google (atribuido, provisional: puede subir en los proximos dias): ${x({ spendNative, valueNative: breakdown.valueNative })}`
+    + breakdown.campaigns.filter(c => c.spendNative > 0).slice(0, 8)
+      .map(c => `\n- Campana de Google "${c.name}": gasto ${m(c.spendNative * rate)}, ROAS ${x(c)}`).join('');
+}
+
 // Google Ads y total. Vacio si Google no esta configurado.
 function googleSection({ google, totalAds }, m) {
   if (!google) return '';
@@ -32,7 +45,8 @@ function googleSection({ google, totalAds }, m) {
     return `\n\nGOOGLE ADS:\n- Gasto: ${spend}`
       + '\n- Gasto total Meta + Google: no disponible hoy. No analices el MER.';
   }
-  return `\n\nGOOGLE ADS (solo se conoce el gasto):\n- Gasto: ${m(google.spend)}`
+  const roas = googleRoasPrompt(google, m);
+  return `\n\nGOOGLE ADS${roas ? '' : ' (solo se conoce el gasto)'}:\n- Gasto: ${m(google.spend)}${roas}`
     + `\n- Gasto total Meta + Google: ${m(totalAds.spend)}`;
 }
 

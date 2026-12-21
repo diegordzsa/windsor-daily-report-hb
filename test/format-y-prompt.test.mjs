@@ -36,3 +36,21 @@ test('el prompt lleva el porcentaje y prohibe calcular otros', () => {
   assert.match(p, /Parte del revenue de Shopify que Meta se atribuye: 67%/);
   assert.match(p, /No calcules porcentajes/);
 });
+
+test('el prompt lleva el ROAS de Google solo si hay desglose', () => {
+  const base = {
+    adSpend: 100, adSpendNative: 110, perAccount: [], impressions: 1, linkClicks: 1,
+    metaOrders: 1, metaAttributedRevenue: 100, metaROAS: 1, merROAS: 2, cpo: 1, ctr: 1,
+    shopifyRevenue: 300, shopifyOrders: 1, shopifyAOV: 1, firstSubOrders: 0, recurringOrders: 0,
+    newCustomers: { ok: false }, totalAds: { ok: true, spend: 145, mer: 2, costPerNew: null },
+  };
+  const google = { ok: true, spendNative: 50, spend: 45, rate: 0.9, currency: 'USD' };
+  assert.match(buildPrompt({ ...base, google }, null), /solo se conoce el gasto/);
+  const p = buildPrompt({
+    ...base,
+    google: { ...google, breakdown: { ok: true, valueNative: 105, campaigns: [{ name: 'PMax', spendNative: 50, valueNative: 105 }] } },
+  }, null);
+  assert.doesNotMatch(p, /solo se conoce el gasto/);
+  assert.match(p, /ROAS Google .*: 2\.10x/);
+  assert.match(p, /"PMax": gasto €45,00, ROAS 2\.10x/);
+});

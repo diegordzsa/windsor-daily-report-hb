@@ -5,6 +5,8 @@ import { dayCloseInstant } from './freshness.js';
 // reporte pone n/d, nunca un 0 inventado.
 
 const COLUMNS = ['date', 'cost_micros', 'currency', 'timezone', 'updated_at'];
+// Opcional: la version anterior del script no la escribe.
+const CAMPAIGNS = 'campaigns';
 const MAX_ATTEMPTS = 3;
 const TIMEOUT_MS = 15000;
 
@@ -37,6 +39,35 @@ export function parseCsv(text) {
   return rows;
 }
 
+// Desglose por campana, de mas a menos gasto, y valor de conversion del dia. Si
+// no es legible o no suma el gasto del dia, se dice: el gasto total sigue valiendo.
+function readCampaigns(json, spendNative) {
+  let list;
+  try {
+    list = JSON.parse(json);
+  } catch {
+    return { ok: false, error: 'la hoja de Google no trae el desglose' };
+  }
+  const valid = Array.isArray(list) && list.every(c => c && typeof c.name === 'string'
+    && Number.isFinite(c.cost_micros) && c.cost_micros >= 0 && Number.isFinite(c.value));
+  if (!valid) return { ok: false, error: 'desglose no valido en la hoja de Google' };
+
+  const campaigns = list
+    .map(c => ({ name: c.name, spendNative: c.cost_micros / 1e6, valueNative: c.value }))
+    .sort((a, b) => b.spendNative - a.spendNative);
+  const total = campaigns.reduce((acc, c) => acc + c.spendNative, 0);
+  if (Math.abs(total - spendNative) > Math.max(0.01, spendNative * 0.01)) {
+    return { ok: false, error: 'las campañas no suman el gasto del dia' };
+  }
+  return { ok: true, campaigns, valueNative: campaigns.reduce((acc, c) => acc + c.valueNative, 0) };
+}
+
+// Valor de conversion / gasto, los dos en la moneda de la cuenta: el tipo de
+// cambio no le afecta. Sin gasto no esta definido.
+export function googleRoas({ spendNative, valueNative }) {
+  return spendNative > 0 ? valueNative / spendNative : null;
+}
+
 // Gasto del dia `date`. Lanza si el dato falta o no es fiable.
 export function readGoogleDay(csvText, { date, timeZone, minHours }) {
   const [header = [], ...body] = parseCsv(csvText);
@@ -47,7 +78,7 @@ export function readGoogleDay(csvText, { date, timeZone, minHours }) {
   }
 
   const rows = body
-    .map(cells => Object.fromEntries(COLUMNS.map(c => [c, (cells[names.indexOf(c)] ?? '').trim()])))
+    .map(cells => Object.fromEntries([...COLUMNS, CAMPAIGNS].map(c => [c, (cells[names.indexOf(c)] ?? '').trim()])))
     .filter(r => r.date === date)
     .map(r => ({ ...r, updatedAt: Date.parse(r.updated_at) }));
   if (rows.length === 0) throw new Error(`la hoja de Google no trae el ${date}`);
@@ -69,7 +100,12 @@ export function readGoogleDay(csvText, { date, timeZone, minHours }) {
     throw new Error(`el gasto de Google no se actualiza desde ${row.updated_at}`);
   }
 
-  return { spendNative: Number(row.cost_micros) / 1e6, currency: row.currency };
+  const spendNative = Number(row.cost_micros) / 1e6;
+  return {
+    spendNative,
+    currency: row.currency,
+    ...(names.includes(CAMPAIGNS) && { breakdown: readCampaigns(row[CAMPAIGNS], spendNative) }),
+  };
 }
 
 async function download(csvUrl) {
@@ -91,6 +127,10 @@ async function download(csvUrl) {
 export async function fetchGoogleAdsDay(csvUrl, options) {
   const day = readGoogleDay(await download(csvUrl), options);
   console.log(`[Google] Raw spend for ${options.date}: ${day.spendNative} ${day.currency}`);
+  if (day.breakdown) {
+    const b = day.breakdown;
+    console.log(`[Google] Campanas: ${b.ok ? `${b.campaigns.length}, valor de conversion ${b.valueNative}` : b.error}`);
+  }
   return day;
 }
 

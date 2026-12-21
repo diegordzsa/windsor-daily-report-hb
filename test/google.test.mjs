@@ -95,3 +95,51 @@ test('Google sin dato: total n/d y el resto sale', () => {
 test('sin tipo de cambio de Meta no hay total', () => {
   assert.match(render({ ...G, currency: 'EUR', rate: 1 }, base, false), /Gasto total: n\/d/);
 });
+
+const HC = H.replace('updated_at', 'updated_at,campaigns');
+const withCampaigns = (micros, json) =>
+  `${HC}${row(micros).trim()},"${json.replace(/"/g, '""')}"\r\n`;
+const CAMPAIGNS = JSON.stringify([
+  { name: 'Marca & <ES>', cost_micros: 10000000, value: 45 },
+  { name: 'PMax', cost_micros: 40000000, value: 60 },
+]);
+
+test('campanas: ordenadas por gasto, con el valor del dia', () => {
+  const { breakdown } = readGoogleDay(withCampaigns('50000000', CAMPAIGNS), OPT);
+  assert.equal(breakdown.ok, true);
+  assert.deepEqual(breakdown.campaigns.map(c => c.name), ['PMax', 'Marca & <ES>']);
+  assert.equal(breakdown.valueNative, 105);
+});
+test('desglose malo: el gasto sigue valiendo', () => {
+  for (const [json, error] of [['', /no trae/], ['{}', /no valido/], ['[{"name":"a"}]', /no valido/], ['[]', /no suman/]]) {
+    const d = readGoogleDay(withCampaigns('50000000', json), OPT);
+    assert.equal(d.spendNative, 50);
+    assert.equal(d.breakdown.ok, false);
+    assert.match(d.breakdown.error, error);
+  }
+});
+test('reporte con campanas y ROAS', async () => {
+  const g = await resolveGoogle('u', OPT, usd, async () => readGoogleDay(withCampaigns('50000000', CAMPAIGNS), OPT));
+  const t = render(g);
+  console.log(t);
+  assert.match(t, /PMax: €36,00 \| ROAS 1,50x\n  Marca &amp; &lt;ES&gt;: €9,00 \| ROAS 4,50x/);
+  assert.match(t, /Gasto total: €45,00 \(US\$50,00\)/);
+  assert.match(t, /ROAS \(Google\): 2,10x/);
+  assert.match(t, /provisional/);
+});
+test('dia sin gasto: ROAS n/d', () => {
+  const t = render({ ...G, spend: 0, spendNative: 0, breakdown: { ok: true, campaigns: [], valueNative: 0 } });
+  assert.match(t, /ROAS \(Google\): n\/d/);
+});
+test('desglose fallido: se dice y el total sale', () => {
+  const t = render({ ...G, breakdown: { ok: false, error: 'motivo' } });
+  assert.match(t, /Campañas y ROAS \(Google\): n\/d — motivo/);
+  assert.match(t, /Gasto total: €345,00/);
+});
+test('muchas campanas: 8 y el resto agrupado', () => {
+  const campaigns = Array.from({ length: 30 }, () => ({ name: 'x'.repeat(200), spendNative: 1, valueNative: 2 }));
+  const t = render({ ...G, spendNative: 30, spend: 27, breakdown: { ok: true, campaigns, valueNative: 60 } });
+  assert.match(t, /Otras 22 campañas: €19,80 \| ROAS 2,00x/);
+  const plain = render(G);
+  assert.ok(t.length - plain.length < 1000, `anade ${t.length - plain.length}`);
+});

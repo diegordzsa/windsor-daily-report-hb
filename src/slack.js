@@ -3,6 +3,7 @@ import {
   STORE_NAME, STORE_CURRENCY, META_CURRENCY,
   STORE_LOCALE, REPORT_TIME_LABEL,
 } from './config.js';
+import { googleRoas } from './google.js';
 
 export async function sendToSlack(webhookUrl, reportText) {
   const res = await fetch(webhookUrl, {
@@ -99,6 +100,45 @@ function newCustomerLines(nc, total) {
   ];
 }
 
+// Slack rechaza el mensaje entero si pasa de 3000 caracteres: se listan las
+// campanas con mas gasto, con el nombre recortado, y el resto va en una linea.
+const MAX_CAMPAIGNS = 8;
+const MAX_NAME = 50;
+
+function campaignName(name) {
+  const short = name.length > MAX_NAME ? `${name.slice(0, MAX_NAME - 1)}…` : name;
+  return short.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const roasText = row => {
+  const roas = googleRoas(row);
+  return roas == null ? 'n/d' : ratio(roas);
+};
+
+function campaignLines({ breakdown, rate }) {
+  if (!breakdown?.ok) return [];
+  const spending = breakdown.campaigns.filter(c => c.spendNative > 0);
+  const top = spending.slice(0, MAX_CAMPAIGNS);
+  const rest = spending.slice(MAX_CAMPAIGNS);
+  if (rest.length > 0) {
+    const add = field => rest.reduce((acc, c) => acc + c[field], 0);
+    top.push({
+      name: `Otras ${rest.length} campañas`,
+      spendNative: add('spendNative'), valueNative: add('valueNative'),
+    });
+  }
+  return top.map(c =>
+    `  ${campaignName(c.name)}: ${money(c.spendNative * rate, STORE_CURRENCY)} | ROAS ${roasText(c)}`);
+}
+
+// ROAS del dia segun Google. Nada si el script de la hoja aun no lo exporta.
+function googleRoasLines({ breakdown, spendNative }) {
+  if (!breakdown) return [];
+  return [breakdown.ok
+    ? `  ROAS (Google): ${roasText({ spendNative, valueNative: breakdown.valueNative })}`
+    : `  Campañas y ROAS (Google): n/d — ${breakdown.error}`];
+}
+
 // Gasto de Google y total Meta + Google. Vacio si Google no esta configurado.
 // Un gasto parcial daria un MER falso: si falta Google, el total sale en n/d.
 function googleLines({ google, totalAds, newCustomers }) {
@@ -108,9 +148,15 @@ function googleLines({ google, totalAds, newCustomers }) {
     : '';
   return [
     `:mag_right: *PAID ADS (Google)*`,
-    google.ok
-      ? `  Gasto: ${money(google.spend, STORE_CURRENCY)}${native}`
-      : `  Gasto: n/d — ${google.error}`,
+    ...(google.ok
+      ? [
+          ...campaignLines(google),
+          google.breakdown?.ok
+            ? `  *Gasto total: ${money(google.spend, STORE_CURRENCY)}${native}*`
+            : `  Gasto: ${money(google.spend, STORE_CURRENCY)}${native}`,
+          ...googleRoasLines(google),
+        ]
+      : [`  Gasto: n/d — ${google.error}`]),
     ``,
     `:heavy_plus_sign: *TOTAL ADS (Meta + Google)*`,
     totalAds.ok
@@ -173,6 +219,10 @@ function footer({ date, hoursElapsed, accountTz, fx, google }) {
 
   if (google?.ok && google.currency !== STORE_CURRENCY) {
     out.push(`_Google factura en ${google.currency}; convertido a ${STORE_CURRENCY} a ${num(google.rate, 5)}._`);
+  }
+
+  if (google?.ok && google.breakdown?.ok) {
+    out.push('_ROAS de Google provisional: las ventas se asignan al dia del clic y pueden seguir entrando dias despues._');
   }
 
   out.push(`_Envio programado: ${REPORT_TIME_LABEL}._`);
