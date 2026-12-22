@@ -54,3 +54,15 @@ test('el prompt lleva el ROAS de Google solo si hay desglose', () => {
   assert.match(p, /ROAS Google .*: 2\.10x/);
   assert.match(p, /"PMax": gasto €45,00, ROAS 2\.10x/);
 });
+
+test('el prompt no recibe la comision ni el fee de la agencia', () => {
+  const p = buildPrompt({
+    adSpend: 100, adSpendNative: 110, perAccount: [], impressions: 1, linkClicks: 1,
+    metaOrders: 1, metaAttributedRevenue: 100, metaROAS: 1, merROAS: 2, cpo: 1, ctr: 1,
+    shopifyRevenue: 300, shopifyOrders: 1, shopifyAOV: 1, firstSubOrders: 0, recurringOrders: 0,
+    newCustomers: { ok: false }, totalAds: { ok: true, spend: 145, mer: 2, costPerNew: null },
+    google: { ok: true, spendNative: 50, spend: 45, rate: 0.9, currency: 'USD' },
+    agency: { label: 'Mirko', commissionRate: 0.05, monthlyFee: 750, days: 31, commission: 2.25, fee: 24.19 },
+  }, null);
+  assert.doesNotMatch(p, /Mirko|comision|fee|2,25|24,19/i);
+});

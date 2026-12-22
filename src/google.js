@@ -150,6 +150,23 @@ export async function resolveGoogle(csvUrl, options, getRate, fetchDay = fetchGo
   }
 }
 
+// Coste de la agencia de Google para el dia, en la moneda de la tienda. Solo
+// informativo: no entra en totalAds. `feeFx` pasa el fee de su moneda a la de
+// la tienda; sin tipo exacto el fee sale en null, nunca convertido 1:1.
+export function agencyCost(google, date, agency, feeFx) {
+  if (!google || !agency) return null;
+  const [y, m] = date.split('-').map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const feeNative = agency.monthlyFee / days;
+  return {
+    ...agency,
+    days,
+    commission: google.ok ? google.spend * agency.commissionRate : null,
+    feeNative,
+    fee: feeFx?.exact ? feeNative * feeFx.rate : null,
+  };
+}
+
 // Meta + Google, en la moneda de la tienda. null si Google no esta configurado.
 export function totalAds({ adSpend, shopifyRevenue, newCustomers }, google, metaFxExact) {
   if (!google) return null;

@@ -3,13 +3,13 @@ import {
   fetchShopifyFunnel, fetchNewCustomerOrders,
 } from './shopify.js';
 import { fetchAllMetaAds, fetchAllMetaAccounts } from './meta.js';
-import { resolveGoogle, totalAds } from './google.js';
+import { resolveGoogle, totalAds, agencyCost } from './google.js';
 import { generateDiagnosis } from './claude.js';
 import { sendToSlack, formatReport } from './slack.js';
 import { hoursSinceClose, yesterdayInTimezone, dayCloseInstant, addDays } from './freshness.js';
 import {
   STORE_NAME, STORE_CURRENCY, META_CURRENCY,
-  META_ACCOUNT_TIMEZONE, MIN_HOURS_AFTER_CLOSE, GOOGLE_ADS_SHEET_CSV_URL,
+  META_ACCOUNT_TIMEZONE, MIN_HOURS_AFTER_CLOSE, GOOGLE_ADS_SHEET_CSV_URL, GOOGLE_AGENCY,
 } from './config.js';
 
 const SHOPIFY_CLIENT_ID = process.env.SHOPIFY_CLIENT_ID;
@@ -230,6 +230,17 @@ async function run() {
 
   // Con Google, MER y costo por cliente nuevo salen del gasto total.
   metrics.totalAds = totalAds(metrics, google, fx.exact);
+
+  // Lo que cobra la agencia de Google: solo informativo, fuera de totalAds y
+  // fuera del prompt.
+  // El fee va en su propia moneda (USD, como Meta): se reutiliza el tipo de Meta
+  // y solo se pide otro si la moneda es distinta.
+  const feeFx = !GOOGLE_AGENCY || GOOGLE_AGENCY.feeCurrency === STORE_CURRENCY
+    ? { rate: 1, exact: true }
+    : GOOGLE_AGENCY.feeCurrency === META_CURRENCY
+      ? fx
+      : await fetchFxRate(GOOGLE_AGENCY.feeCurrency, STORE_CURRENCY);
+  metrics.agency = agencyCost(google, reportDate, GOOGLE_AGENCY, feeFx);
 
   let diagnosis;
   try {

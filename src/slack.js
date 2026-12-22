@@ -139,9 +139,26 @@ function googleRoasLines({ breakdown, spendNative }) {
     : `  Campañas y ROAS (Google): n/d — ${breakdown.error}`];
 }
 
+// Comision y fee de la agencia de Google. En cursiva y marcadas como
+// informativas: no suman a ninguna cifra del reporte.
+// El fee en su moneda al lado, si no es la de la tienda, para cuadrarlo con la factura.
+const feeNative = a => (a.fee != null && a.feeCurrency !== STORE_CURRENCY
+  ? ` (${money(a.feeNative, a.feeCurrency)})`
+  : '');
+
+function agencyLines(agency) {
+  if (!agency) return [];
+  const show = n => (n == null ? 'n/d' : money(n, STORE_CURRENCY));
+  const note = ' · informativo, no suma';
+  return [
+    `  _Comisión ${agency.label} (${pct(agency.commissionRate * 100, 0)} del gasto): ${show(agency.commission)}${note}_`,
+    `  _Fee fijo ${agency.label} (${money(agency.monthlyFee, agency.feeCurrency)} / ${agency.days} días): ${show(agency.fee)}${feeNative(agency)}${note}_`,
+  ];
+}
+
 // Gasto de Google y total Meta + Google. Vacio si Google no esta configurado.
 // Un gasto parcial daria un MER falso: si falta Google, el total sale en n/d.
-function googleLines({ google, totalAds, newCustomers }) {
+function googleLines({ google, totalAds, newCustomers, agency }) {
   if (!google) return [];
   const native = google.ok && google.currency !== STORE_CURRENCY
     ? ` (${money(google.spendNative, google.currency)})`
@@ -157,6 +174,7 @@ function googleLines({ google, totalAds, newCustomers }) {
           ...googleRoasLines(google),
         ]
       : [`  Gasto: n/d — ${google.error}`]),
+    ...agencyLines(agency),
     ``,
     `:heavy_plus_sign: *TOTAL ADS (Meta + Google)*`,
     totalAds.ok

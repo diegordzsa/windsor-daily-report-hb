@@ -1,7 +1,7 @@
 // node --test "test/*.test.mjs"
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, readGoogleDay, resolveGoogle, totalAds, fetchGoogleAdsDay } from '../src/google.js';
+import { parseCsv, readGoogleDay, resolveGoogle, totalAds, fetchGoogleAdsDay, agencyCost } from '../src/google.js';
 import { formatReport } from '../src/slack.js';
 
 const H = 'date,cost_micros,currency,timezone,updated_at\r\n';
@@ -142,4 +142,52 @@ test('muchas campanas: 8 y el resto agrupado', () => {
   assert.match(t, /Otras 22 campañas: €19,80 \| ROAS 2,00x/);
   const plain = render(G);
   assert.ok(t.length - plain.length < 1000, `anade ${t.length - plain.length}`);
+});
+
+const AG = { label: 'Mirko', commissionRate: 0.05, monthlyFee: 750, feeCurrency: 'USD' };
+const FX = { rate: 0.9, exact: true };
+const renderAgency = (google, date = '2026-12-19', agency = AG, feeFx = FX) => formatReport({
+  date, diagnosis: 'x', hoursElapsed: 9, accountTz: 'Europe/Madrid',
+  fx: { rate: 0.9, exact: true }, shopifyFunnel: null,
+  metrics: { ...base, google, totalAds: totalAds(base, google, true), agency: agencyCost(google, date, agency, feeFx) },
+});
+
+test('agencia: 5% del gasto de Google y fee entre los dias del mes', () => {
+  const a = agencyCost({ ...G, spend: 100 }, '2026-12-19', AG, FX);
+  assert.equal(a.commission, 5);
+  assert.equal(a.days, 31);
+  assert.equal(a.feeNative, 750 / 31);
+  assert.equal(a.fee, (750 / 31) * 0.9);
+  assert.equal(agencyCost(G, '2027-02-10', AG, FX).days, 28);
+  assert.equal(agencyCost(G, '2028-02-10', AG, FX).days, 29);
+  assert.equal(agencyCost(G, '2026-11-30', AG, FX).feeNative, 25);
+});
+test('agencia: informativo, el total, el MER y el coste por cliente no cambian', () => {
+  const t = renderAgency(G);
+  console.log(t);
+  assert.match(t, /_Comisión Mirko \(5% del gasto\): €2,25 · informativo, no suma_/);
+  assert.match(t, /_Fee fijo Mirko \(US\$750,00 \/ 31 días\): €21,77 \(US\$24,19\) · informativo, no suma_/);
+  const plain = render(G);
+  for (const re of [/Gasto total: €345,00/, /MER: 3,00x/, /Costo por cliente nuevo: €34,50/]) {
+    assert.match(t, re);
+    assert.match(plain, re);
+  }
+});
+test('agencia: sin gasto de Google la comision es n/d y el fee sale', () => {
+  const t = renderAgency({ ok: false, error: 'motivo' }, '2026-11-30');
+  assert.match(t, /Comisión Mirko \(5% del gasto\): n\/d/);
+  assert.match(t, /Fee fijo Mirko \(US\$750,00 \/ 30 días\): €22,50 \(US\$25,00\)/);
+});
+test('agencia: sin tipo de cambio el fee es n/d, nunca 1:1', () => {
+  assert.equal(agencyCost(G, '2026-11-30', AG, { rate: 1, exact: false }).fee, null);
+  assert.match(renderAgency(G, '2026-11-30', AG, { rate: 1, exact: false }), /Fee fijo Mirko .*: n\/d · informativo/);
+});
+test('agencia: fee en la moneda de la tienda, sin importe nativo', () => {
+  const t = renderAgency(G, '2026-11-30', { ...AG, feeCurrency: 'EUR' }, { rate: 1, exact: true });
+  assert.match(t, /Fee fijo Mirko \(€750,00 \/ 30 días\): €25,00 · informativo/);
+});
+test('agencia: sin config o sin Google no hay lineas', () => {
+  assert.equal(agencyCost(G, '2026-12-19', null, FX), null);
+  assert.equal(agencyCost(null, '2026-12-19', AG, FX), null);
+  assert.equal(renderAgency(G, '2026-11-28', null), render(G));
 });

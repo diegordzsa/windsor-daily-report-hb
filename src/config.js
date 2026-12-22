@@ -27,6 +27,18 @@ export const GRAPH_API_VERSION = 'v21.0';
 // Opcional: sin ella el reporte sale solo con Meta.
 export const GOOGLE_ADS_SHEET_CSV_URL = (process.env.GOOGLE_ADS_SHEET_CSV_URL || '').trim();
 
+// Lo que cobra la agencia que lleva Google Ads, solo informativo: sale en el
+// bloque de Google y no suma al gasto, al MER ni al coste por cliente nuevo.
+// Comision sobre el gasto de Google del dia y fee mensual repartido entre los
+// dias del mes. Confirmado por Leandro el 2026-12-22: 5% solo sobre Google,
+// fee de 750 USD al mes. null para quitar las dos lineas.
+export const GOOGLE_AGENCY = {
+  label: 'Mirko',
+  commissionRate: 0.05,
+  monthlyFee: 750,
+  feeCurrency: 'USD',
+};
+
 // Moneda en la que Shopify factura. Meta gasta en otra: no son intercambiables.
 export const STORE_CURRENCY = process.env.STORE_CURRENCY || 'EUR';
 export const META_CURRENCY = process.env.META_CURRENCY || 'USD';

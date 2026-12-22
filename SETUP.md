@@ -117,6 +117,12 @@ conversiones que la cuenta tenga marcadas como principales. Google asigna cada
 venta al día del clic, así que el ROAS de ayer es provisional y suele subir. Si
 la hoja no tiene la columna (script antiguo), el reporte sale solo con el gasto.
 
+**Comisión y fee de la agencia.** Bajo el gasto de Google salen dos líneas
+informativas: la comisión de la agencia (5% del gasto de Google del día) y su
+fee fijo mensual (750 USD entre los días del mes, pasado a euros con el tipo del día). No suman al gasto total, al MER
+ni al coste por cliente nuevo, y el diagnóstico no las recibe. Los valores están
+en `GOOGLE_AGENCY` de `src/config.js`; con `null` desaparecen.
+
 **Comprobar un día contra Google Ads.** En *Campañas*, poner el rango del día
 anterior y del día, y desglosar por hora (*Segmento > Hora del día*). Sumar de
 18:00 a 23:00 del día anterior y de 00:00 a 17:00 del día. Debe dar la cifra de
