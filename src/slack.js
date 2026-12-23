@@ -240,7 +240,7 @@ function footer({ date, hoursElapsed, accountTz, fx, google }) {
   }
 
   if (google?.ok && google.breakdown?.ok) {
-    out.push('_ROAS de Google provisional: las ventas se asignan al dia del clic y pueden seguir entrando dias despues._');
+    out.push('_ROAS de Google: valor de conversión que se atribuye Google Ads, contado el día de la conversión._');
   }
 
   out.push(`_Envio programado: ${REPORT_TIME_LABEL}._`);

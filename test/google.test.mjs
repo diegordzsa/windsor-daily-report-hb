@@ -96,36 +96,64 @@ test('sin tipo de cambio de Meta no hay total', () => {
   assert.match(render({ ...G, currency: 'EUR', rate: 1 }, base, false), /Gasto total: n\/d/);
 });
 
-const HC = H.replace('updated_at', 'updated_at,campaigns');
-const withCampaigns = (micros, json) =>
-  `${HC}${row(micros).trim()},"${json.replace(/"/g, '""')}"\r\n`;
-const CAMPAIGNS = JSON.stringify([
-  { name: 'Marca & <ES>', cost_micros: 10000000, value: 45 },
-  { name: 'PMax', cost_micros: 40000000, value: 60 },
-]);
+// Formato por campana (script de Mirko): fila TOTAL mas una por campana.
+const HL = 'date,campaign,cost_micros,cost,conversions_by_conv_time,conv_value_by_conv_time,currency,timezone,updated_at\r\n';
+const AT = '2026-11-29T07:00:00.000Z';
+const lrow = (campaign, micros, value, date = '2026-11-28', at = AT) =>
+  `${date},"${campaign}",${micros},0.00,1.00,"${value}",USD,Europe/Madrid,${at}\r\n`;
+const LONG = HL
+  + lrow('(TOTAL)', '50000000', '105.00')
+  + lrow('Marca & <ES>', '10000000', '45.00')
+  + lrow('PMax', '40000000', '60.00')
+  + lrow('(TOTAL)', '99000000', '1.00', '2026-11-27');
 
-test('campanas: ordenadas por gasto, con el valor del dia', () => {
-  const { breakdown } = readGoogleDay(withCampaigns('50000000', CAMPAIGNS), OPT);
-  assert.equal(breakdown.ok, true);
-  assert.deepEqual(breakdown.campaigns.map(c => c.name), ['PMax', 'Marca & <ES>']);
-  assert.equal(breakdown.valueNative, 105);
+test('formato por campana: el gasto es la fila TOTAL aunque no vaya primera', () => {
+  const reordered = HL + lrow('PMax', '40000000', '60.00') + lrow('(TOTAL)', '50000000', '105.00')
+    + lrow('Marca & <ES>', '10000000', '45.00');
+  for (const csv of [LONG, reordered]) {
+    const d = readGoogleDay(csv, OPT);
+    assert.equal(d.spendNative, 50);
+    assert.deepEqual(d.breakdown.campaigns.map(c => c.name), ['PMax', 'Marca & <ES>']);
+    assert.equal(d.breakdown.valueNative, 105);
+  }
 });
-test('desglose malo: el gasto sigue valiendo', () => {
-  for (const [json, error] of [['', /no trae/], ['{}', /no valido/], ['[{"name":"a"}]', /no valido/], ['[]', /no suman/]]) {
-    const d = readGoogleDay(withCampaigns('50000000', json), OPT);
+test('formato por campana: sin fila TOTAL no hay gasto', () => {
+  assert.throws(() => readGoogleDay(HL + lrow('PMax', '40000000', '60.00'), OPT), /no trae/);
+});
+test('formato por campana: valores con comas de miles', () => {
+  const d = readGoogleDay(HL + lrow('(TOTAL)', '50000000', '1,234.50') + lrow('PMax', '50000000', '1,234.50'), OPT);
+  assert.equal(d.breakdown.valueNative, 1234.5);
+});
+test('formato por campana: desglose malo, el gasto sigue valiendo', () => {
+  const cases = [
+    [HL + lrow('(TOTAL)', '50000000', '105.00') + lrow('PMax', '40000000', '60.00'), /no suman/],
+    [HL + lrow('(TOTAL)', '50000000', '105,00') + lrow('PMax', '50000000', '60.00'), /no valido/],
+    [HL + lrow('(TOTAL)', '50000000', '105.00') + lrow('PMax', '50000000', ''), /no valido/],
+    [HL.replace('conv_value_by_conv_time', 'otra') + lrow('(TOTAL)', '50000000', '1') + lrow('PMax', '50000000', '1'), /valor de conversion/],
+  ];
+  for (const [csv, error] of cases) {
+    const d = readGoogleDay(csv, OPT);
     assert.equal(d.spendNative, 50);
     assert.equal(d.breakdown.ok, false);
     assert.match(d.breakdown.error, error);
   }
 });
+test('formato por campana: ignora campanas de una escritura anterior', () => {
+  const csv = HL + lrow('(TOTAL)', '50000000', '60.00') + lrow('PMax', '50000000', '60.00')
+    + lrow('Vieja', '7000000', '1.00', '2026-11-28', '2026-11-29T03:00:00.000Z');
+  assert.deepEqual(readGoogleDay(csv, OPT).breakdown.campaigns.map(c => c.name), ['PMax']);
+});
+test('formato anterior, una fila por dia: sin desglose y sin aviso', () => {
+  assert.equal('breakdown' in readGoogleDay(H + row('50000000'), OPT), false);
+});
 test('reporte con campanas y ROAS', async () => {
-  const g = await resolveGoogle('u', OPT, usd, async () => readGoogleDay(withCampaigns('50000000', CAMPAIGNS), OPT));
+  const g = await resolveGoogle('u', OPT, usd, async () => readGoogleDay(LONG, OPT));
   const t = render(g);
   console.log(t);
   assert.match(t, /PMax: €36,00 \| ROAS 1,50x\n  Marca &amp; &lt;ES&gt;: €9,00 \| ROAS 4,50x/);
   assert.match(t, /Gasto total: €45,00 \(US\$50,00\)/);
   assert.match(t, /ROAS \(Google\): 2,10x/);
-  assert.match(t, /provisional/);
+  assert.match(t, /contado el día de la conversión/);
 });
 test('dia sin gasto: ROAS n/d', () => {
   const t = render({ ...G, spend: 0, spendNative: 0, breakdown: { ok: true, campaigns: [], valueNative: 0 } });

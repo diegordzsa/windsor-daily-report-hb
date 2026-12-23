@@ -1,3 +1,9 @@
+// OJO: desde el 2026-12-23 en Google Ads corre una version ajustada por Mirko,
+// no esta. Escribe una fila por campana y dia mas una fila `(TOTAL)`, con las
+// columnas date, campaign, cost_micros, cost, conversions_by_conv_time,
+// conv_value_by_conv_time, currency, timezone, updated_at. src/google.js lee ese
+// formato. Esta copia queda como referencia de la suma en dias de Madrid.
+//
 // SE PEGA EN GOOGLE ADS (Herramientas > Acciones masivas > Secuencias de
 // comandos), dentro de la cuenta que gasta, no en el administrador (MCC).
 // Programar cada hora. No lo ejecuta GitHub: esta copia es la de referencia.

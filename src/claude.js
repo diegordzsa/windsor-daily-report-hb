@@ -32,7 +32,7 @@ function googleRoasPrompt({ spendNative, rate, breakdown }, m) {
     const roas = googleRoas(row);
     return roas == null ? 'n/d' : `${roas.toFixed(2)}x`;
   };
-  return `\n- ROAS Google (atribuido, provisional: puede subir en los proximos dias): ${x({ spendNative, valueNative: breakdown.valueNative })}`
+  return `\n- ROAS Google (atribuido por Google Ads, por fecha de conversion): ${x({ spendNative, valueNative: breakdown.valueNative })}`
     + breakdown.campaigns.filter(c => c.spendNative > 0).slice(0, 8)
       .map(c => `\n- Campana de Google "${c.name}": gasto ${m(c.spendNative * rate)}, ROAS ${x(c)}`).join('');
 }

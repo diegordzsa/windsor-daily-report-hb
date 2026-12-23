@@ -111,11 +111,15 @@ en el panel de Google Ads, que usa días de Nueva York. Las campañas empezaron 
 una vez a mano. Si la hoja tiene filas de otra zona horaria, las rehace todas
 desde el 1-nov.
 
-**Campañas y ROAS.** La columna `campaigns` lleva, en JSON, el gasto y el valor
-de conversión de cada campaña. ROAS = valor de conversión / gasto, con las
-conversiones que la cuenta tenga marcadas como principales. Google asigna cada
-venta al día del clic, así que el ROAS de ayer es provisional y suele subir. Si
-la hoja no tiene la columna (script antiguo), el reporte sale solo con el gasto.
+**Campañas y ROAS.** Desde el 23-dic el script que corre es una versión
+ajustada por Mirko (no la copia de `google-ads/`). Escribe una fila por campaña
+y día, más una fila `(TOTAL)` con la suma del día, con las columnas `date`,
+`campaign`, `cost_micros`, `cost`, `conversions_by_conv_time`,
+`conv_value_by_conv_time`, `currency`, `timezone` y `updated_at`. El gasto del
+reporte sale siempre de la fila `(TOTAL)`. ROAS = `conv_value_by_conv_time` /
+gasto: el valor se cuenta el día de la conversión, no el del clic. Si el desglose
+no se puede leer o las campañas no suman el total, el reporte lo dice y el gasto
+total sale igual.
 
 **Comisión y fee de la agencia.** Bajo el gasto de Google salen dos líneas
 informativas: la comisión de la agencia (5% del gasto de Google del día) y su

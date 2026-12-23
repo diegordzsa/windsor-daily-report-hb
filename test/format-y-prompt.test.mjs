@@ -51,7 +51,7 @@ test('el prompt lleva el ROAS de Google solo si hay desglose', () => {
     google: { ...google, breakdown: { ok: true, valueNative: 105, campaigns: [{ name: 'PMax', spendNative: 50, valueNative: 105 }] } },
   }, null);
   assert.doesNotMatch(p, /solo se conoce el gasto/);
-  assert.match(p, /ROAS Google .*: 2\.10x/);
+  assert.match(p, /ROAS Google \(atribuido por Google Ads, por fecha de conversion\): 2\.10x/);
   assert.match(p, /"PMax": gasto €45,00, ROAS 2\.10x/);
 });
 
